@@ -1,0 +1,16 @@
+three.js 0.186.1 (npm package 'three', MIT, see LICENSE.three.txt)
+Fetched with: npm pack three@0.186.1 --ignore-scripts in an isolated temp folder
+Tarball dist.integrity, equal to npm view three@0.186.1 dist.integrity:
+  sha512-blFeqb49wRCSGUGj7gtpfnSGHy2lwDk94RhUmS1c/hTby70kvChbWpkJ4Pm1390LqzzvTmzgXKHPEafJwCb8jA==
+Unmodified files copied from the tarball, with sha512 (base64):
+  three.module.js (package/build/three.module.js) sha512-+nrw7DiAVCH/vpmmLJHdYnM9Dd6cOwGVmuZMzyO6XN78yznEPXE7vVtUMPyM1XVjk0Yyj0PqG73IyeEBIrq2Eg==
+  three.core.js (package/build/three.core.js) sha512-qlDOLg8zPtXvEqSrHL/iQY763kv248HYdKLW3j2F/XJDA/XnKZj1SNqvjXVrRe0gw96iMOgMFwj8cFSOtIrELQ==
+  OrbitControls.js (package/examples/jsm/controls/OrbitControls.js) sha512-0YqJ2LJfEaMU+hatI6Tzvml3JP01thZsvkd3Ggs5BMk4s/3Zm8AosTKh8COSd++HO1TO0iuez0L8TfXyAzXhIQ==
+
+Fonts (SIL Open Font License 1.1), unmodified copies of Vercel Geist and JetBrains Mono:
+  fonts/Geist-Variable.woff2 (licence fonts/LICENSE.geist.txt)
+  fonts/JetBrainsMono-Medium.woff2 (licence fonts/LICENSE.jetbrains-mono.txt)
+
+three.js 0.186.1 addons (MIT, same tarball, package/examples/jsm/...), copied unmodified into addons/: utils/BufferGeometryUtils, geometries/RoundedBoxGeometry.
+
+No 3D model files: v4 builds the office and figures from three.js primitives at load time.

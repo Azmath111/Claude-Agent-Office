@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>Agent floor</title>
+<link rel="preload" href="/vendor/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/floor.css">
+<script type="importmap">{ "imports": { "three": "/vendor/three.module.js" } }</script>
+</head>
+<body>
+<header class="strip" id="strip">
+  <div class="brand">
+    <svg class="mark" id="mark" viewBox="0 0 1024 1024" aria-hidden="true"></svg>
+    <h1>Agent floor</h1>
+    <span class="conn" id="conn" role="status"><i aria-hidden="true"></i><span>Connecting</span></span>
+  </div>
+  <div class="att" id="att" aria-label="Needs attention"></div>
+  <div class="meta" id="meta"></div>
+  <div class="ctl">
+    <button class="btn" id="btn-view" type="button" aria-pressed="false">Plan</button>
+    <button class="btn icon" id="btn-over" type="button" aria-label="Overview (F)" title="Overview (F)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7.5V3h4.5M12.5 3H17v4.5M17 12.5V17h-4.5M7.5 17H3v-4.5"/></svg></button>
+    <button class="btn icon" id="btn-day" type="button" aria-label="Light: auto, follows the clock" title="Light: auto"><svg viewBox="0 0 20 20" aria-hidden="true"></svg></button>
+    <button class="btn icon" id="btn-alerts" type="button" aria-pressed="false" aria-label="Alerts off" title="Alerts"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5.5 13.5V9a4.5 4.5 0 0 1 9 0v4.5l1.5 1.5h-12zM8.5 17a1.6 1.6 0 0 0 3 0"/></svg></button>
+  </div>
+</header>
+<div class="brake" id="brake" role="status" hidden></div>
+<main class="stage" id="stage">
+  <canvas id="gl" aria-label="Model of the agent floor"></canvas>
+  <canvas id="plan" aria-label="Plan of the agent floor" hidden></canvas>
+  <div class="tags" id="tags"></div>
+  <div class="loading" id="loading" role="status" hidden><span>Opening the office</span><b><i></i></b></div>
+  <p class="nogl" id="nogl" hidden>This browser cannot draw WebGL, so the plan view is shown.</p>
+</main>
+<aside class="panel" id="panel" aria-labelledby="pn-title">
+  <div class="grip" id="grip" aria-hidden="true"><span></span></div>
+  <div class="pn-body" id="pn-body"></div>
+</aside>
+<ol class="toasts" id="toasts" aria-live="polite"></ol>
+<div class="keywrap">
+  <button class="btn keybtn" id="btn-key" type="button" aria-expanded="false" aria-controls="key">Key</button>
+  <ul class="key" id="key" hidden>
+    <li><i class="amber"></i>Waiting on you or a permission</li>
+    <li><i class="red"></i>Blocked, error or CI failed</li>
+    <li><i class="green"></i>Working</li>
+    <li><i class="blue"></i>Waiting on an agent</li>
+    <li><i class="pale"></i>Idle or done</li>
+    <li><i class="owner"></i>You, at your desk; whoever waits on you queues there</li>
+  </ul>
+</div>
+<p class="hint" id="hint"><kbd>F</kbd>Overview <kbd>V</kbd>Plan or 3D <kbd>Esc</kbd>Close <span>Drag pans, right-drag turns, scroll zooms</span></p>
+<div class="sr" id="live" aria-live="assertive"></div>
+<script type="module" src="/js/main.js"></script>
+</body>
+</html>

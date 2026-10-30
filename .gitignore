@@ -1,0 +1,10 @@
+node_modules/
+agent-floor.config.json
+STATUS.md
+*.log
+scratch/
+tmp/
+backup*/
+floor-backup*/
+.DS_Store
+Thumbs.db
