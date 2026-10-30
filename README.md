@@ -49,6 +49,7 @@ Settings live in `agent-floor.config.json` beside `server.mjs`. Every key is opt
 | `port` | `AGENT_FLOOR_PORT` | `4317` | Port on 127.0.0.1. |
 | `allowedHosts` | `AGENT_FLOOR_ALLOWED_HOSTS` (comma separated) | localhost only | Extra Host names accepted, for a tunnel such as Tailscale Funnel. Others get 421. |
 | `ci` | `AGENT_FLOOR_NO_GH=1` turns it off | `true` | CI and deploy state from `gh run list` in `repo`. |
+| `ciWorkflow` | | none | Case-insensitive regex for the workflow the CI board shows, e.g. `^CI$`. Unset or no match: the newest non-deploy run. |
 | `limitsDir` | `AGENT_FLOOR_LIMITS_DIR` | `~/.claude/hooks` | Folder of an optional `limits.json` with session and weekly usage percentages. |
 | `brand.product` | | `Claude Agent Office` | Name on the reception wall and the screen savers. |
 | `brand.logo` | | a simple mark | Reception logo: three `[colour, SVG path]` layers in a 1024 box (tile, mark, accent). |

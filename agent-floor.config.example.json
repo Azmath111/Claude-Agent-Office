@@ -6,6 +6,7 @@
   "port": 4317,
   "allowedHosts": [],
   "ci": true,
+  "ciWorkflow": "^CI$",
   "brand": {
     "product": "Claude Agent Office"
   },

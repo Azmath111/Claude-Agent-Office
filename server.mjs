@@ -27,6 +27,7 @@ const PORT = Number(process.env.AGENT_FLOOR_PORT) || Number(CFG.port) || 4317;
 const HOST = '127.0.0.1';
 const DEV = process.env.AGENT_FLOOR_DEV === '1' && PORT !== 4317;
 const NO_GH = process.env.AGENT_FLOOR_NO_GH === '1' || CFG.ci === false || !REPO;
+const CI_WF = (() => { try { return CFG.ciWorkflow ? new RegExp(CFG.ciWorkflow, 'i') : null; } catch { return null; } })();
 const POLL_MS = 1500;
 const IDLE_MS = 60_000;
 const DONE_MS = 10 * 60_000, RESUME_MS = 15_000;
@@ -825,7 +826,7 @@ function failingJob(r) {
 }
 function ghRuns() {
   return new Promise((resolve) => {
-    execFile('gh', ['run', 'list', '--limit', '12', '--json', 'databaseId,status,conclusion,workflowName,headBranch,createdAt,updatedAt'], { cwd: REPO, timeout: 20_000, windowsHide: true }, (err, out) => {
+    execFile('gh', ['run', 'list', '--limit', '12', '--json', 'databaseId,status,conclusion,workflowName,headBranch,event,createdAt,updatedAt'], { cwd: REPO, timeout: 20_000, windowsHide: true }, (err, out) => {
       if (err) return resolve(null);
       try { resolve(JSON.parse(out)); } catch { resolve(null); }
     });
@@ -841,8 +842,10 @@ async function pollCi() {
   const runs = await ghRuns();
   if (!runs) return;
   const prev = global.ci && global.ci.state;
-  global.ci = runState(runs.find((r) => !/deploy/i.test(r.workflowName || '')));
-  global.deploy = runState(runs.find((r) => /deploy/i.test(r.workflowName || '')));
+  const real = runs.filter((r) => r.event !== 'dynamic' && r.conclusion !== 'skipped');
+  const cis = real.filter((r) => !/deploy/i.test(r.workflowName || ''));
+  global.ci = runState((CI_WF && cis.find((r) => CI_WF.test(r.workflowName || ''))) || cis[0]);
+  global.deploy = runState(real.find((r) => /deploy/i.test(r.workflowName || '')));
   global.ciAt = Date.now();
   if (global.ci && global.ci.state === 'red' && global.ci.id) await failingJob(global.ci);
   if (ciWatchFrom && prev && prev !== 'red' && global.ci && global.ci.state === 'red') pushFx({ type: 'ci_red', at: Date.now(), name: global.ci.name });
