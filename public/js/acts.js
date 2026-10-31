@@ -1,8 +1,8 @@
 // Off-duty life for idle, done and roster figures: a weighted, non-repeating schedule of activities with
 // reserved spots so no two figures stand in the same place. Any real state change ends it at once.
-import { pathOf, pointAt, route } from './layout.js';
+import { pathOf, pointAt, route, GYM, GYM_SPOTS } from './layout.js';
 
-export const FOOS = { x: 17.0, z: 15.9 };
+export const FOOS = { x: 21.5, z: 12.15 };
 export const PONG = { x: 23.0, z: 15.6 };
 const CI_SPOTS = [];
 for (const [r, n] of [[2.7, 7], [3.6, 9]]) for (let i = 0; i < n; i++) { const a = -0.95 + (1.9 * i) / (n - 1), x = -20.5 + Math.sin(a) * r, z = 9.75 + Math.cos(a) * r; CI_SPOTS.push({ x, z, yaw: Math.atan2(-Math.sin(a), -Math.cos(a)), zone: 'entrance' }); }
@@ -13,8 +13,10 @@ export const ACT_SPOTS = {
   ci: CI_SPOTS,
   coffee: [S(-26.35, 2.6, -Math.PI / 2, 'lounge'), S(-26.35, 3.6, -Math.PI / 2, 'lounge')],
   library: [S(20.2, -16.35, Math.PI, 'd:library'), S(22.0, -16.35, Math.PI, 'd:library'), S(23.7, -16.35, Math.PI, 'd:library'), S(19.85, -14.5, -Math.PI / 2, 'd:library')],
+  gym: GYM_SPOTS,
+  cooler: [S(GYM.cooler.x + 0.68, GYM.cooler.z - 0.36, -2.04, 'gym'), S(GYM.cooler.x + 0.68, GYM.cooler.z + 0.36, -1.1, 'gym')],
 };
-const WEIGHT = { roam: 3, foos: 2.5, pong: 2.5, chat: 3, pets: 1.5, eat: 2, coffee: 2, window: 1.5, stretch: 1, library: 1.5 };
+const WEIGHT = { roam: 3, foos: 2.5, pong: 2.5, chat: 3, pets: 1.5, eat: 2, coffee: 2, window: 1.5, stretch: 1, library: 1.5, gym: 3 };
 const SEAT_ACT = { eat: 'coffee', window: 'window', chat: 'chat' };
 const CORRIDOR = [-25, -19, -13.3, -8, -3.2, 3, 9, 15, 21];
 const OFF = new Set(['lounge', 'idle']);
@@ -85,9 +87,13 @@ export class Acts {
 
   choose(e, t) {
     const hist = e.actHist || (e.actHist = []);
+    // A drink at the cooler between sets, when a spot is free.
+    if (hist[hist.length - 1] === 'gym' && !(this.sim.alert && t < (this.sim.busyUntil || 0)) && this.free('cooler', e) >= 0) { this.end(e); hist.push('cooler'); while (hist.length > 2) hist.shift(); this.start(e, 'cooler', t); return; }
     if (this.sim.alert && t < (this.sim.busyUntil || 0)) { this.end(e); this.start(e, 'roam', t); if (e.act) { e.act.busy = true; e.hold = 'sheet'; } return; }
     const opts = [];
-    for (const [k, w] of Object.entries(WEIGHT)) {
+    const tired = this.sim.tired;
+    for (const [k, w0] of Object.entries(WEIGHT)) {
+      const w = tired ? (k === 'coffee' ? w0 * 4 : k === 'foos' || k === 'pong' || k === 'gym' ? w0 * 0.4 : w0) : w0;
       if (hist.includes(k)) continue;
       if (SEAT_ACT[k] && (e.slot || e.seat == null)) continue;
       if (ACT_SPOTS[k] && this.free(k, e) < 0) continue;
@@ -112,7 +118,7 @@ export class Acts {
   }
 
   start(e, kind, t, at) {
-    const sim = this.sim, until = kind === 'ci' ? t + 600000 : t + rnd(20000, 90000);
+    const sim = this.sim, until = kind === 'ci' ? t + 600000 : kind === 'cooler' ? t + rnd(7000, 11000) : kind === 'gym' ? t + rnd(32000, 64000) : t + rnd(20000, 90000);
     if (SEAT_ACT[kind]) {
       const L = sim.L, used = new Set();
       for (const x of sim.ents.values()) if (x.seat != null && !x.gone) used.add(x.seat);

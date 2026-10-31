@@ -1,4 +1,4 @@
-import { PL, OWNER_DOOR, OWNER_SPOT, CI_TOWER, LAB_WALL } from './layout.js';
+import { PL, SITE, OWNER_DOOR, OWNER_SPOT, GAMER, CI_TOWER, LAB_WALL, GYM, GYM_POS, GF } from './layout.js';
 import { TONE, toneOf, WORKING } from './sim.js';
 
 const FONT = 'Geist, system-ui, sans-serif';
@@ -25,7 +25,7 @@ export class Plan2D {
   }
   viewFor(kind, ents) {
     const pts = [];
-    if (kind === 'overview') pts.push([PL.x0, PL.z0], [PL.x1, PL.z1]);
+    if (kind === 'overview') pts.push([SITE.x0, SITE.z0], [SITE.x1, SITE.z1]);
     else for (const e of ents) pts.push([e.pos.x - (kind === 'agent' ? 5 : 3), e.pos.z - (kind === 'agent' ? 5 : 3)], [e.pos.x + (kind === 'agent' ? 5 : 3), e.pos.z + (kind === 'agent' ? 5 : 3)]);
     if (!pts.length) pts.push([OWNER_DOOR.x - 6, OWNER_DOOR.z - 6], [OWNER_DOOR.x + 6, OWNER_DOOR.z + 2]);
     const pp = pts.map(([x, z]) => this.toPlan(x, z));
@@ -91,6 +91,27 @@ export class Plan2D {
       const rr = this.portrait ? [p.x - h / 2, p.y - w / 2, h, w] : [p.x - w / 2, p.y - h / 2, w, h];
       g.fillRect(...rr); obs.push({ x: rr[0], y: rr[1], w: rr[2], h: rr[3] });
     }
+    {
+      const w0 = this.toScreen(GAMER.wall.x0, GAMER.wall.z), w1 = this.toScreen(GAMER.wall.x1, GAMER.wall.z);
+      g.strokeStyle = '#2B2D33'; g.lineWidth = Math.max(2, S * 0.12); g.beginPath(); g.moveTo(w0.x, w0.y); g.lineTo(w1.x, w1.y); g.stroke();
+      const a = this.toScreen(GAMER.desk.x - 0.95, GAMER.desk.z - 0.37), b = this.toScreen(GAMER.desk.x + 0.95, GAMER.desk.z + 0.37);
+      const r = [Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y)];
+      g.fillStyle = '#24262C'; g.fillRect(...r); obs.push({ x: r[0], y: r[1], w: r[2], h: r[3] });
+      const m0 = this.toScreen(GAMER.desk.x - 0.4, GAMER.desk.z - 0.2), m1 = this.toScreen(GAMER.desk.x + 0.4, GAMER.desk.z - 0.2);
+      g.strokeStyle = '#8C6FD1'; g.lineWidth = Math.max(1.5, S * 0.08); g.beginPath(); g.moveTo(m0.x, m0.y); g.lineTo(m1.x, m1.y); g.stroke();
+    }
+    {
+      const mark = (x, z, w, d, col) => { const r = this.rect(x - w / 2, z - d / 2, x + w / 2, z + d / 2); g.fillStyle = col; g.fillRect(...r); obs.push({ x: r[0], y: r[1], w: r[2], h: r[3] }); };
+      const door = this.rect(GYM.x0 - 0.1, GYM.doorZ - GYM.doorW / 2, GYM.x0 + 0.1, GYM.doorZ + GYM.doorW / 2);
+      g.fillStyle = '#F1EEE7'; g.fillRect(door[0] - 2, door[1], door[2] + 4, door[3]);
+      for (const [x, z] of GYM_POS.run) mark(x, z, 1.9, 0.84, '#8E939B');
+      for (const [x, z] of GYM_POS.row) mark(x + 0.3, z, 2.4, 0.3, '#8E939B');
+      for (const [x, z] of GYM_POS.bench) mark(x - 0.28, z, 1.25, 0.34, '#8E939B');
+      for (const [i, [x, z]] of GYM_POS.yoga.entries()) mark(x, z, 0.76, 1.9, ['#A9C8C5', '#D2BCCF', '#E8CFA8'][i]);
+      for (const [i, [x, z]] of GYM_POS.pushup.entries()) mark(x, z, 1.9, 0.76, ['#D2BCCF', '#E8CFA8'][i]);
+      mark(30.5, 1.86, 3.5, 0.36, '#8E939B'); mark(32.3, 12.9, 1.8, 0.08, '#6E737B'); mark(GYM.cooler.x, GYM.cooler.z, 0.36, 0.36, '#A8D4EA'); mark(GYM.x1 - 0.2, (GYM.z0 + GYM.z1) / 2, 0.08, GYM.z1 - GYM.z0 - 0.6, '#BCD3DD');
+      mark(GF.bag.x, GF.bag.z + 0.05, 0.95, 0.95, '#D98FA8');
+    }
     const od = this.toScreen(OWNER_SPOT.x, OWNER_SPOT.z), cp = this.toScreen(CI_TOWER.x, CI_TOWER.z);
     g.font = `600 12px ${FONT}`;
     for (const [p, s] of [[od, 'You'], [cp, 'CI']]) {
@@ -145,7 +166,7 @@ export class Plan2D {
       const dim = (e.data.state === 'lounge' || e.kind === 'roster') && !e.script && !e.path;
       g.globalAlpha = dim ? 0.55 : 1;
       if (tn === 'amber' || tn === 'red') { g.fillStyle = tn === 'amber' ? 'rgba(217,138,28,0.22)' : 'rgba(210,63,51,0.2)'; g.beginPath(); g.arc(p.x, p.y, R * 2.2, 0, Math.PI * 2); g.fill(); }
-      g.fillStyle = '#FBFAF7'; g.strokeStyle = '#34302A'; g.lineWidth = 1.3;
+      g.fillStyle = e.kind === 'gf' ? '#F3C6D3' : '#FBFAF7'; g.strokeStyle = '#34302A'; g.lineWidth = 1.3;
       g.beginPath(); g.arc(p.x, p.y, R, 0, Math.PI * 2); g.fill(); g.stroke();
       if (e.type === 'main') { g.fillStyle = '#34302A'; g.beginPath(); g.arc(p.x, p.y, R * 0.42, 0, Math.PI * 2); g.fill(); }
       if (tn) { g.strokeStyle = TONE[tn]; g.lineWidth = 3; g.beginPath(); g.arc(p.x, p.y, R + 2.5, 0, Math.PI * 2); g.stroke(); }
@@ -154,7 +175,7 @@ export class Plan2D {
     }
     for (const p of sim.pets.list) {
       const q = this.toScreen(p.pos.x, p.pos.z), r = Math.max(3, 0.2 * S);
-      g.fillStyle = p.kind === 'dog' ? '#C98A4B' : '#8A8D94'; g.beginPath(); g.arc(q.x, q.y, r, 0, Math.PI * 2); g.fill();
+      g.fillStyle = p.kind === 'dog' ? '#C98A4B' : p.kind === 'rabbit' ? '#E6DCCB' : '#8A8D94'; g.beginPath(); g.arc(q.x, q.y, r, 0, Math.PI * 2); g.fill();
     }
     this.renders++; this.need = false;
   }

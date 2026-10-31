@@ -6,6 +6,8 @@ import { CONF } from './config.js';
 import { Pets } from './pets.js';
 import { Acts } from './acts.js';
 import { Rest } from './rest.js';
+import { Gamer } from './gamer.js';
+import { Partner } from './partner.js';
 
 export const TONE = { amber: '#D98A1C', red: '#D23F33', green: '#2E9A55', blue: '#4A7DB0' };
 export function toneOf(s) {
@@ -29,7 +31,7 @@ export const BLOCK_LABEL = { backend: 'Backend', frontend: 'Frontend', database:
 export const WORKING = new Set(['reading', 'editing', 'running']);
 export const STATE_LABEL = {
   lounge: 'Done', idle: 'Idle', reading: 'Reading', editing: 'Editing', running: 'Running a command',
-  permission: 'Waiting for permission', owner: 'Waiting on you', present: 'At your desk', delegating: 'Waiting on an agent', blocked: 'Blocked by a hook', error: 'Error',
+  permission: 'Waiting for permission', owner: 'Waiting on you', present: 'At your desk', home: 'At home', delegating: 'Waiting on an agent', blocked: 'Blocked by a hook', error: 'Error',
 };
 const SPEED = 3.4, TURN_MS = 150;
 const LEAVE_MS = 30_000, SUB_LEAVE_MS = 4000, EXIT_GAP_MS = 900, PRIMARY_SWITCH_MS = 120_000;
@@ -63,10 +65,16 @@ export class Sim {
     this.pets = new Pets(this);
     this.acts = new Acts(this);
     this.rest = new Rest(this);
+    this.gamer = new Gamer(this);
+    this.hearts = [];
     const o = this.makeEnt('owner', { id: 'owner', kind: 'owner', agentType: 'owner', state: 'present', recent: [], files: [] }, 'owner');
     o.pos = { x: OWNER_SPOT.x, z: OWNER_SPOT.z }; o.yaw = OWNER_SPOT.yaw; o.zone = 'owner'; o.placed = true;
+    this.partner = new Partner(this);
   }
   now() { return Date.now() + this.skew; }
+  // Office mood: either usage window at 90% or more (and no limit scene yet) makes the figures tired.
+  usagePeak() { const u = this.usage, n = this.now(); if (!u || !u.s || !u.w) return 0; return Math.max(u.s.resetAt > n ? u.s.pct : 0, u.w.resetAt > n ? u.w.pct : 0); }
+  get tired() { return this.usagePeak() >= 90 && !this.rest.mode && !(this.limitHit && this.limitHit.resetAt > this.now()); }
 
   relayout(dl, force) {
     const t = performance.now();
@@ -90,6 +98,7 @@ export class Sim {
     this.data = s;
     this.braking = !!s.braking;
     this.limitHit = s.limits ? s.limits.hit || null : null;
+    this.usage = s.limits ? s.limits.usage || null : null;
     const moved = this.relayout(s.districts, first);
     this.trackRuns(s.workflows || [], first);
     this.pendingCi = s.ci || null;
@@ -277,7 +286,8 @@ export class Sim {
       const f = e.data.folder;
       return L.zoneFor(f);
     };
-    for (const e of all) { e.wantZone = e.gone || e.kind === 'owner' ? null : deskZone(e); if (e.gone || e.kind === 'owner') e.seat = null; }
+    const fixed = (e) => e.kind === 'owner' || e.kind === 'gf';
+    for (const e of all) { e.wantZone = e.gone || fixed(e) ? null : deskZone(e); if (e.gone || fixed(e)) e.seat = null; }
     for (const e of all) if (e.slot && !e.slot.stand && e.wantZone === (e.slot.home || e.slot.zone)) { const k = e.slot.key; if (!used.has(k)) used.set(k, e); else e.slot = null; } else e.slot = null;
     const order = all.filter((e) => e.wantZone && !e.slot).sort((a, b) => (b.data.lastActivity || 0) - (a.data.lastActivity || 0));
     // Overflow stays in the agent's own section: a free desk, then a pulled-up chair with a side table at the section edge, then standing at the edge. Never the lounge, never hidden.
@@ -303,7 +313,7 @@ export class Sim {
     }
     for (const e of all) if (e.slot && (e.slot.extra || e.slot.stand)) this.overflow.set(e.slot.zone, (this.overflow.get(e.slot.zone) || 0) + 1);
     for (const e of all) if (e.seat != null && !e.slot) usedSeat.add(e.seat);
-    const lounge = all.filter((e) => !e.slot && !e.gone && e.kind !== 'owner').sort((a, b) => (a.kind === 'roster') - (b.kind === 'roster') || (b.data.lastActivity || 0) - (a.data.lastActivity || 0));
+    const lounge = all.filter((e) => !e.slot && !e.gone && !fixed(e)).sort((a, b) => (a.kind === 'roster') - (b.kind === 'roster') || (b.data.lastActivity || 0) - (a.data.lastActivity || 0));
     for (const e of lounge) {
       if (e.seat != null && e.seat < L.lounge.length) continue;
       let i = 0;
@@ -321,7 +331,8 @@ export class Sim {
     if (e.gone || e.away) return null;
     const rd = this.rest.desired(e);
     if (rd !== undefined) return rd;
-    if (e.kind === 'owner') return { ...OWNER_SPOT, key: 'owner-spot' };
+    if (e.kind === 'owner') return this.gamer.spot();
+    if (e.kind === 'gf') return this.partner.spot();
     const ad = this.acts.desired(e);
     if (ad) return ad;
     const st = e.data.state;
@@ -330,15 +341,15 @@ export class Sim {
     if (e.seat != null) { const s = this.L.lounge[e.seat]; return { ...s, key: 'seat' + e.seat + ':' + this.layoutGen }; }
     return null;
   }
-  visible(e) { return !e.gone && !e.away && !!(e.kind === 'owner' || e.slot || e.seat != null || e.data.state === 'owner' || e.script || e.path); }
+  visible(e) { return !e.gone && !e.away && !!(e.kind === 'owner' || e.kind === 'gf' || e.slot || e.seat != null || e.data.state === 'owner' || e.script || e.path); }
 
   teleport(e, spot) {
     if (!spot) { e.placed = true; return; }
-    e.pos = { x: spot.x, z: spot.z }; e.yaw = spot.yaw || 0; e.zone = spot.zone; e.goalKey = spot.key; e.path = null; e.turn = null; e.placed = true;
+    e.pos = { x: spot.x, z: spot.z }; e.yaw = spot.yaw || 0; e.zone = spot.zone; e.goalKey = spot.key; e.path = null; e.turn = null; e.placed = true; e.speedK = 1;
   }
   fresh(e) { return e.kind === 'live' && this.now() - (e.data.lastActivity || 0) < 60_000; }
   retarget(e) {
-    if (e.script || e.meetWait || this.rest.lock(e)) return;
+    if (e.script || e.meetWait || this.rest.lock(e) || e.kind === 'owner' || e.kind === 'gf') return;
     const g = this.desired(e);
     if (!g || g.key === e.goalKey) return;
     if (this.fresh(e) || e.path) this.walkTo(e, g); else { this.teleport(e, g); this.dirty = true; }
@@ -347,6 +358,7 @@ export class Sim {
     e.goalKey = spot.key || ('x' + spot.x + spot.z);
     e.arrive = then || null;
     e.goalYaw = spot.yaw;
+    e.speedK = spot.speedK || 1;
     if (this.reduce) { e.pos = { x: spot.x, z: spot.z }; e.zone = spot.zone; e.yaw = spot.yaw ?? e.yaw; e.path = null; e.turn = null; this.dirty = true; if (then) then(); return; }
     const pts = route(this.L, e.pos, e.zone, spot, spot.zone);
     e.path = pathOf(pts.length > 1 ? pts : [e.pos, spot]);
@@ -649,7 +661,7 @@ export class Sim {
       } else if (e.path) {
         if (e.pauseUntil > tNow) continue;
         const wait = this.yieldFor(e, dt);
-        e.pd = Math.min(e.path.L, e.pd + speed * dt * (wait ? 0.25 : 1));
+        e.pd = Math.min(e.path.L, e.pd + speed * (e.speedK || 1) * dt * (wait ? 0.25 : 1));
         const p = pointAt(e.path, e.pd);
         const ln = Math.hypot(p.dx, p.dz) || 1, sx = -p.dz / ln, sz = p.dx / ln;
         let ox = p.x + sx * e.side, oz = p.z + sz * e.side;
@@ -680,6 +692,8 @@ export class Sim {
     for (const r of this.runs.values()) if (r.wrapping) this.wrap(r, tNow);
     for (const e of this.ents.values()) if (e.leaveAt && tNow > e.leaveAt && !e.script && !e.path) this.leave(e);
     if (this.rest.tick(tNow)) moving = true;
+    if (this.gamer.tick(tNow)) moving = true;
+    if (this.partner.tick(tNow)) moving = true;
     this.acts.tick(tNow);
     this.fx = this.fx.filter((f) => tNow - f.t0 < f.dur);
     if (this.fx.length) moving = true;

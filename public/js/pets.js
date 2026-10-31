@@ -1,4 +1,4 @@
-import { route, pathOf, pointAt } from './layout.js';
+import { route, pathOf, pointAt, PLANTS } from './layout.js';
 import { blocked } from './grid.js';
 
 export const BOWL = { x: -25.9, z: 6.0 };
@@ -7,6 +7,7 @@ const WORK = new Set(['reading', 'editing', 'running', 'delegating']);
 const SPEC = {
   dog: { speed: 1.9, w: { worker: 3, sniff: 2.5, drink: 1.5, pat: 2.5, sun: 1, sofa: 0 } },
   cat: { speed: 1.35, w: { worker: 1, sniff: 1, drink: 1.5, pat: 1.2, sun: 2.5, sofa: 3 } },
+  rabbit: { speed: 1.7, w: { worker: 0.6, sniff: 1.6, drink: 0.8, pat: 1.4, sun: 1.6, sofa: 0, nibble: 3.2, binky: 2.4 } },
 };
 const rnd = (a, b) => a + Math.random() * (b - a);
 const angDiff = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
@@ -19,7 +20,7 @@ function mk(id, kind, x, z, zone, anim) {
 export class Pets {
   constructor(sim) {
     this.sim = sim;
-    this.list = [mk('pet:dog', 'dog', SUN.x + 0.5, SUN.z, 'reception', 'sleep'), mk('pet:cat', 'cat', -17.6, 2.95, 'lounge', 'sleep')];
+    this.list = [mk('pet:dog', 'dog', SUN.x + 0.5, SUN.z, 'reception', 'sleep'), mk('pet:cat', 'cat', -17.6, 2.95, 'lounge', 'sleep'), mk('pet:rabbit', 'rabbit', -0.4, 15.4, 'reception', 'loaf')];
     this.walking = false;
   }
 
@@ -83,15 +84,15 @@ export class Pets {
   choose(p, t) {
     this.release(p);
     const sim = this.sim;
-    if (p.kind === 'dog') {
+    if (p.kind !== 'cat') {
       for (const e of sim.ents.values()) {
-        if (e.path && sim.visible(e) && Math.hypot(e.pos.x - p.pos.x, e.pos.z - p.pos.z) < 4 && Math.random() < 0.6) {
+        if (e.path && sim.visible(e) && Math.hypot(e.pos.x - p.pos.x, e.pos.z - p.pos.z) < 4 && Math.random() < (p.kind === 'dog' ? 0.6 : 0.3)) {
           p.act = 'follow'; p.target = e.id; p.anim = 'walk'; p.until = t + 16000; p.y = 0; return;
         }
       }
     }
     if (p.act === 'sniff' && p.chain > 0 && Math.random() < 0.5) { p.chain--; if (this.sniff(p)) return; }
-    if (p.act !== 'rest' && Math.random() < 0.7) { p.act = 'rest'; this.settle(p, p.kind === 'cat' ? 'loaf' : Math.random() < 0.5 ? 'sit' : 'sleep', rnd(14000, 30000)); return; }
+    if (p.act !== 'rest' && Math.random() < 0.7) { p.act = 'rest'; this.settle(p, p.kind === 'cat' ? 'loaf' : Math.random() < 0.5 ? (p.kind === 'rabbit' ? 'loaf' : 'sit') : 'sleep', rnd(14000, 30000)); return; }
     const opts = [];
     const add = (name, w, fn) => { if (w > 0) opts.push([name, w, fn]); };
     const W = p.spec.w;
@@ -108,6 +109,8 @@ export class Pets {
     add('sniff', W.sniff, () => { p.chain = 2; this.sniff(p); });
     add('drink', W.drink * this.reach(p, BOWL), () => this.drink(p));
     add('sun', W.sun * this.reach(p, SUN), () => this.sun(p));
+    if (W.nibble) { const q = this.plant(p); add('nibble', W.nibble * this.reach(p, q), () => this.nibble(p, q)); }
+    if (W.binky) add('binky', W.binky, () => { p.act = 'binky'; this.settle(p, 'binky', rnd(1700, 3200)); });
     let r = Math.random() * opts.reduce((s, o) => s + o[1], 0);
     for (const [, w, fn] of opts) { r -= w; if (r <= 0) { fn(); return; } }
     if (opts.length) opts[opts.length - 1][2]();
@@ -172,6 +175,17 @@ export class Pets {
     p.act = 'sun';
     const spot = { x: SUN.x + rnd(-0.7, 0.7), z: SUN.z + rnd(-0.3, 0.3), zone: 'reception' };
     this.go(p, spot, () => { p.yaw = rnd(-3, 3); this.settle(p, 'sleep', rnd(35000, 70000)); });
+  }
+
+  plant(p) {
+    let best = null, bd = Infinity;
+    for (const [x, z, s] of PLANTS) { const d = Math.hypot(x - p.pos.x, z - p.pos.z) + Math.random() * 8; if (d < bd) { bd = d; best = { x, z, s }; } }
+    return best;
+  }
+  nibble(p, q) {
+    p.act = 'nibble';
+    const a = yawTo(q, p.pos), d = 0.27 * q.s + 0.3, spot = { x: q.x + Math.sin(a) * d, z: q.z + Math.cos(a) * d, zone: p.zone };
+    this.go(p, spot, () => this.settle(p, 'nibble', rnd(5000, 9000), q));
   }
 
   // Follow re-paths on the walk grid whenever the person's trailing point moves a cell or more.

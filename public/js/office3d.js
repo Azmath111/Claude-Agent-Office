@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { Kit, G, hash } from './kit3d.js';
-import { PL, OWNER_DOOR, OWNER_SPOT, CI_TOWER, BOARD, LAB_WALL, KITCHEN, GATE } from './layout.js';
+import { PL, OWNER_DOOR, OWNER_SPOT, CI_TOWER, BOARD, LAB_WALL, KITCHEN, GATE, GYM, PLANTS } from './layout.js';
 import { LOGO, PRODUCT } from './brand.js';
+import { buildStream } from './stream3d.js';
+import { buildGym } from './gym3d.js';
 
 const FONT = 'Geist, system-ui, sans-serif';
 export const C = {
@@ -10,7 +12,7 @@ export const C = {
 };
 const ZONE = {
   'd:product': '#cddbea', 'd:platform': '#d3e5d5', 'd:studio': '#e3dbee', 'd:library': '#dcc19a', 'd:server': '#c3c9d0',
-  play: '#e3dccf', lounge: '#dfc49d', meeting: '#d3d8de', center: '#efe9df', lab: '#d4e2ea', reception: '#ebe5da', owner: '#dcc19a', entrance: '#e6e1d7',
+  play: '#e3dccf', gym: '#d9dde0', lounge: '#dfc49d', meeting: '#d3d8de', center: '#efe9df', lab: '#d4e2ea', reception: '#ebe5da', owner: '#dcc19a', entrance: '#e6e1d7',
 };
 const BOOKS = ['#3d5a80', '#e07a5f', '#81b29a', '#f2cc8f', '#6d597a', '#c44536', '#2a9d8f', '#e9c46a'];
 const GREENS = ['#7fae6a', '#6c9c5a', '#8fbf78', '#5e8f4f'];
@@ -81,10 +83,13 @@ export function buildOffice(scene, L, opts) {
   outdoor.add(G.box(W + 3, 0.04, 3.2), C.walk, cx, -0.28, PL.z1 + 1.9, { cast: false });
   outdoor.add(G.box(420, 0.04, 6.4), C.road, 0, -0.29, 25, { cast: false });
   for (let x = -200; x < 200; x += 4) outdoor.add(G.box(2, 0.01, 0.16), '#f4f4f0', x, -0.265, 25, { cast: false });
+  // Trees that would stand in the gym wing are skipped, with the same rnd draws so the rest of the garden stays as it was.
   const tree = (x, z, s) => {
-    outdoor.add(G.cyl(0.14 * s, 0.2 * s, 1.4 * s, 6), '#8c6a4a', x, -0.3 + 0.7 * s, z);
-    outdoor.add(G.ico(1.15 * s, 1), GREENS[Math.floor(rnd() * 4)], x, -0.3 + 2.1 * s, z);
-    if (rnd() > 0.4) outdoor.add(G.ico(0.8 * s, 1), GREENS[Math.floor(rnd() * 4)], x + 0.5 * s, -0.3 + 2.7 * s, z - 0.3 * s);
+    const out = x > GYM.x0 - 1 && x < GYM.x1 + 2.2 && z > GYM.z0 - 2.2 && z < GYM.z1 + 2.2 ? null : outdoor;
+    if (out) out.add(G.cyl(0.14 * s, 0.2 * s, 1.4 * s, 6), '#8c6a4a', x, -0.3 + 0.7 * s, z);
+    const c1 = GREENS[Math.floor(rnd() * 4)];
+    if (out) out.add(G.ico(1.15 * s, 1), c1, x, -0.3 + 2.1 * s, z);
+    if (rnd() > 0.4) { const c2 = GREENS[Math.floor(rnd() * 4)]; if (out) out.add(G.ico(0.8 * s, 1), c2, x + 0.5 * s, -0.3 + 2.7 * s, z - 0.3 * s); }
   };
   for (let x = PL.x0 - 2; x <= PL.x1 + 2; x += 5.5) { tree(x + rnd() * 2, PL.z0 - 4 - rnd() * 3, 1 + rnd() * 0.5); if (rnd() > 0.5) tree(x + rnd() * 2, PL.z0 - 10 - rnd() * 4, 1.2 + rnd() * 0.5); }
   for (let z = PL.z0; z <= PL.z1; z += 6) { tree(PL.x0 - 4 - rnd() * 2, z + rnd() * 2, 1 + rnd() * 0.4); tree(PL.x1 + 4 + rnd() * 2, z + rnd() * 2, 1 + rnd() * 0.4); }
@@ -113,7 +118,12 @@ export function buildOffice(scene, L, opts) {
     }
   };
   outer(PL.x0, PL.z0, PL.x1, PL.z0);
-  outer(PL.x1, PL.z0, PL.x1, PL.z1);
+  outer(PL.x1, PL.z0, PL.x1, PL.z1, [[GYM.doorZ - GYM.doorW / 2 - PL.z0, GYM.doorZ + GYM.doorW / 2 - PL.z0]]);
+  k.add(G.box(GYM.x1 - GYM.x0 + 0.4, 0.3, GYM.z1 - GYM.z0 + 0.4), C.floor, (GYM.x0 + GYM.x1) / 2, -0.15, (GYM.z0 + GYM.z1) / 2, { cast: false });
+  outer(GYM.x0, GYM.z0, GYM.x1, GYM.z0);
+  outer(GYM.x1, GYM.z0, GYM.x1, GYM.z1);
+  outer(GYM.x0, GYM.z1, GYM.x1, GYM.z1);
+  k.add(G.box(0.3, 0.1, GYM.doorW + 0.3), C.frame, GYM.x0, HT + 0.05, GYM.doorZ);
   outer(PL.x0, PL.z1, PL.x1, PL.z1, [[GATE.x - 1.3 - PL.x0, GATE.x + 1.3 - PL.x0]]);
   outer(PL.x0, PL.z0, PL.x0, PL.z1);
   k.add(G.box(3.4, 0.1, 1.6), C.frame, GATE.x, HT + 0.05, PL.z1 + 0.6);
@@ -142,10 +152,10 @@ export function buildOffice(scene, L, opts) {
   glassWall(10.2, -2.6, 27.6, -2.6, 1.2);
   glassWall(10.2, -2.6, 10.2, 6.2);
   glassWall(10.2, 6.2, 27.6, 6.2);
-  glassWall(14, 9.6, 19.2, 9.6);
-  glassWall(14, 9.6, 14, 13.8, OWNER_DOOR.z - 9.6);
-  glassWall(19.2, 9.6, 19.2, 13.8);
-  glassWall(14, 13.8, 19.2, 13.8);
+  glassWall(14, 9.0, 19.2, 9.0);
+  glassWall(14, 9.0, 14, 17.75, OWNER_DOOR.z - 9.0);
+  glassWall(19.2, 9.0, 19.2, 17.75);
+  glassWall(14, 17.75, 19.2, 17.75);
   glass.add(G.box(1.0, 2.3, 0.04), '#cfe6f0', OWNER_DOOR.x - 0.3, 1.17, OWNER_DOOR.z + 0.95, { ry: 0.6 });
   k.add(G.box(0.04, 2.32, 0.06), C.frame, OWNER_DOOR.x - 0.7, 1.17, OWNER_DOOR.z + 1.25, { ry: 0.6 });
 
@@ -215,7 +225,7 @@ export function buildOffice(scene, L, opts) {
     k.add(G.ico(0.34 * s, 1), GREENS[Math.floor(rnd() * 4)], x, 0.62 * s, z);
     k.add(G.ico(0.24 * s, 1), GREENS[Math.floor(rnd() * 4)], x + 0.12 * s, 0.9 * s, z - 0.08 * s);
   };
-  for (const [x, z, s] of [[-26.8, -2.6, 1], [-14.8, 6.0, 1.1], [-21.3, 5.6, 1.2], [-27.2, 8.6, 1.2], [-19.6, -5.6, 1], [-2.9, -5.9, 1], [10.8, -6.0, 1], [27.0, -17.0, 1.3], [-11.8, 9.9, 1], [1.2, 10.0, 1], [12.8, 16.8, 1.4], [26.7, 10.4, 1.1], [8.0, 5.6, 1.2], [-2.0, 5.8, 1.4], [26.8, 5.4, 1], [-20.7, -16.9, 1.3], [-27.2, -5.6, 1.2], [-0.5, 16.8, 1.2], [-3.4, -16.9, 1], [10.6, -16.9, 1]]) plant(x, z, s);
+  for (const [x, z, s] of PLANTS) plant(x, z, s);
 
   const sofa = (x, z, yaw, len, col) => {
     pick('sofa', 'Sofa', x, 0.45, z, len / 2);
@@ -291,6 +301,14 @@ export function buildOffice(scene, L, opts) {
   });
   const plaque = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 1.52), new THREE.MeshBasicMaterial({ map: logoT, transparent: true, toneMapped: false }));
   plaque.position.set((fw.x0 + fw.x1) / 2, 1.75, fw.z + 0.1); scene.add(plaque);
+  // Usage gauge on the feature wall beside the logo: one small canvas, redrawn by scene3d only when a value changes.
+  const GX = -1.65, GY = 1.55, GZ = fw.z + 0.13;
+  k.add(G.rbox(1.42, 1.08, 0.06, 0.02), '#2b2826', GX, GY, GZ - 0.03);
+  const gT = canvasTex(512, 384);
+  const gS = new THREE.Mesh(new THREE.PlaneGeometry(1.32, 0.99), new THREE.MeshBasicMaterial({ map: gT, toneMapped: false }));
+  gS.position.set(GX, GY, GZ + 0.006); scene.add(gS);
+  H.gauge = { tex: gT, x: GX, z: GZ, key: '', drawn: '', shown: [0, 0], from: [0, 0], to: null, t0: 0, at: 0 };
+  pick('usage', 'Usage', GX, GY, GZ, 0.8);
   sofa(-19.6, 15.9, Math.PI, 2.4, '#81b29a');
   sofa(-15.8, 15.9, Math.PI, 2.4, '#81b29a');
   k.add(G.rbox(1.2, 0.38, 0.6, 0.04), C.woodDark, -17.7, 0.19, 14.4);
@@ -322,28 +340,22 @@ export function buildOffice(scene, L, opts) {
 
   k.add(G.box(LAB_WALL.x1 - 11.95 + 0.2, 1.4, 0.05), '#f1f0ec', (11.95 + LAB_WALL.x1 + 0.2) / 2, 1.55, LAB_WALL.z + 0.06, { cast: false });
 
-  chair(k, OWNER_SPOT.x + 1.4, OWNER_SPOT.z + 1.7, -Math.PI * 0.75, '#3d5a80');
-  pick('chair', 'Visitor chair', OWNER_SPOT.x + 1.4, 0.6, OWNER_SPOT.z + 1.7, 0.42);
-  pick('desk', 'Owner desk', OWNER_SPOT.x - 0.7, 1.0, OWNER_SPOT.z, 0.55);
+  chair(k, 16.9, 12.9, -Math.PI * 0.6, '#3d5a80');
+  pick('chair', 'Visitor chair', 16.9, 0.6, 12.9, 0.42);
   rug(24.6, 11.7, 3.4, 0, '#e8dccb', true);
   k.add(G.box(0.08, 0.9, 1.5), C.screen, 27.35, 1.5, 11.7);
   glow.add(G.plane(1.35, 0.78), '#3d5a80', 27.3, 1.5, 11.7, { ry: -Math.PI / 2, cast: false });
   pick('screen', 'Breakout screen', 27.3, 1.5, 11.7, 0.8);
   for (const [x, z, c] of [[26.4, 16.7, '#e07a5f'], [25.3, 17.0, '#81b29a']]) { k.add(G.sph(0.42, 14, 10), c, x, 0.26, z, { sy: 0.6 }); pick('beanbag', 'Bean bag', x, 0.3, z, 0.45); }
-  H.doorLamp = new THREE.Mesh(G.sph(0.11, 14, 10), new THREE.MeshBasicMaterial({ color: '#6b6f75', toneMapped: false }));
-  H.doorLamp.position.set(OWNER_SPOT.x - 0.75, 1.32, OWNER_SPOT.z + 0.3); scene.add(H.doorLamp);
-  k.add(G.rbox(0.5, 0.04, 0.9, 0.015), C.wood, OWNER_SPOT.x - 0.7, 1.04, OWNER_SPOT.z);
-  k.add(G.box(0.06, 1.02, 0.06), C.metal, OWNER_SPOT.x - 0.7, 0.51, OWNER_SPOT.z);
-  k.add(G.box(0.42, 0.03, 0.6), C.metal, OWNER_SPOT.x - 0.7, 0.015, OWNER_SPOT.z);
-  k.add(G.box(0.03, 0.26, 0.36), C.screen, OWNER_SPOT.x - 0.6, 1.2, OWNER_SPOT.z - 0.15, { rz: -0.2 });
 
   const labels = [];
+  H.stream = buildStream(k, scene, pick, labels);
+  H.gym = buildGym(k, scene, pick, labels);
   for (const z of L.zones) {
-    if (z.id === 'owner' || z.id === 'entrance') continue;
+    if (z.id === 'owner' || z.id === 'entrance' || z.id === 'gym') continue;
     const h = z.kind === 'district' ? 0.9 : 0.7, maxW = z.x1 - z.x0 - 1.2;
     labels.push(z.id === 'reception' ? { text: z.label, h, maxW, x: -11.6, z: 17.1, align: 'left' } : { text: z.label, h, maxW, x: z.x0 + 0.5, z: z.z1 - 0.55, align: 'left' });
   }
-  labels.push({ text: 'You', h: 0.55, x: OWNER_SPOT.x - 0.4, z: OWNER_SPOT.z + 2.4 });
   scene.add(labelAtlas(labels));
 
   const stat = k.build(shadows); stat.name = 'static'; scene.add(stat);
@@ -391,7 +403,7 @@ function buildNight(scene, L, fw) {
     const k = Math.round(s.desk.x * 2) + ':' + Math.round(s.desk.z);
     seen.add(k);
   }
-  for (const [x, z, r] of [[-24.1, 3.4, 2.2], [-27.0, 3.2, 1.6], [-18.4, 2.2, 2.6], [-15.8, 1.6, 1.8], [-8.3, 1.8, 3.0], [-5.6, 12.6, 2.6], [-17.7, 14.6, 2.6], [23.5, -10.6, 2.4], [24.6, 11.7, 2.4], [22.5, 15.8, 2.6], [3.0, 2.4, 3.2]]) pool(x, z, r * 1.3, COOL);
+  for (const [x, z, r] of [[-24.1, 3.4, 2.2], [-27.0, 3.2, 1.6], [-18.4, 2.2, 2.6], [-15.8, 1.6, 1.8], [-8.3, 1.8, 3.0], [-5.6, 12.6, 2.6], [-17.7, 14.6, 2.6], [23.5, -10.6, 2.4], [24.6, 11.7, 2.4], [22.5, 15.8, 2.6], [3.0, 2.4, 3.2], [33.6, 3.8, 2.6], [31, 11, 3], [33.8, 11, 2.2], [30.4, 4.2, 2.4]]) pool(x, z, r * 1.3, COOL);
   pool((fw.x0 + fw.x1) / 2, fw.z + 0.9, 2.6, COOL);
   fix.add(G.box(fw.x1 - fw.x0 - 1, 0.06, 0.1), '#fff3d6', (fw.x0 + fw.x1) / 2, 2.62, fw.z + 0.2, { cast: false });
   for (let x = PL.x0 - 6; x <= PL.x1 + 6; x += 9) { fix.add(G.box(0.7, 0.03, 0.16), '#ffe2a8', x, 2.85, 22.1, { cast: false }); pool(x, 22.6, 3.2, WARM, -0.255); }

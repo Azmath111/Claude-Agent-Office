@@ -625,7 +625,65 @@ function readLimits(now) {
   }
   out.hit = limitHit(now, out);
   if (out.json) delete out.json;
+  out.usage = usageView(now, d);
   return out;
+}
+
+// Display-only usage: the OAuth usage endpoint (undocumented) every 5 min, else the newer of the last good reading
+// and limits.json. The token is read fresh per poll, sent only to api.anthropic.com, never logged or stored.
+const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
+const USAGE_MS = 5 * 60_000, USAGE_FRESH = 12 * 60_000;
+const CRED_FILE = path.join(os.homedir(), '.claude', '.credentials.json');
+const USAGE_ON = CFG.usage !== false && process.env.AGENT_FLOOR_USAGE !== '0' && (!DEV || process.env.AGENT_FLOOR_USAGE === '1');
+const usage = { s: null, w: null, at: 0, err: '', backoff: 0 };
+function usageWin(x) {
+  if (x === null) return { pct: 0, resetAt: 0 };
+  if (!x || typeof x !== 'object' || typeof x.utilization !== 'number' || !Number.isFinite(x.utilization)) return undefined;
+  const r = x.resets_at == null ? 0 : Date.parse(x.resets_at);
+  return { pct: Math.max(0, Math.min(100, x.utilization)), resetAt: Number.isFinite(r) ? r : 0 };
+}
+async function pollUsage() {
+  let token = '';
+  try { const c = JSON.parse(await fsp.readFile(CRED_FILE, 'utf8')); token = (c && c.claudeAiOauth && c.claudeAiOauth.accessToken) || ''; } catch {}
+  if (typeof token !== 'string' || !token) { usage.err = 'no sign-in token'; return USAGE_MS; }
+  try {
+    const r = await fetch(USAGE_URL, { headers: { Authorization: 'Bearer ' + token, 'anthropic-beta': 'oauth-2025-04-20', Accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(15_000) });
+    token = '';
+    if (r.status === 429) {
+      const ra = Number(r.headers.get('retry-after')) * 1000;
+      usage.backoff = Math.min(3600_000, Math.max(Number.isFinite(ra) ? ra : 0, (usage.backoff || USAGE_MS) * 2));
+      usage.err = 'HTTP 429'; r.body && r.body.cancel().catch(() => {});
+      return usage.backoff;
+    }
+    usage.backoff = 0;
+    if (!r.ok) { usage.err = 'HTTP ' + r.status; r.body && r.body.cancel().catch(() => {}); return USAGE_MS; }
+    const j = await r.json();
+    const s = j && typeof j === 'object' && 'five_hour' in j ? usageWin(j.five_hour) : undefined;
+    const w = j && typeof j === 'object' && 'seven_day' in j ? usageWin(j.seven_day) : undefined;
+    if (!s || !w) { usage.err = 'unexpected reply'; return USAGE_MS; }
+    Object.assign(usage, { s, w, at: Date.now(), err: '' });
+  } catch (e) { token = ''; usage.err = e && e.name === 'TimeoutError' ? 'timeout' : 'network error'; }
+  return USAGE_MS;
+}
+function usageLoop() {
+  let lastErr = '';
+  const run = async () => {
+    const wait = await pollUsage().catch(() => USAGE_MS);
+    if (usage.err !== lastErr) { lastErr = usage.err; console.log('agent-floor usage: ' + (usage.err ? usage.err + ', showing fallback' : 'live')); }
+    setTimeout(run, wait).unref();
+  };
+  run();
+}
+function usageView(now, d) {
+  const sec = now / 1000;
+  const cut = (x) => (x && x.resetAt > now ? { pct: Math.round(x.pct), resetAt: x.resetAt } : { pct: 0, resetAt: 0 });
+  const jw = (x) => (x && typeof x.pct === 'number' && typeof x.resets_at === 'number' && x.resets_at > sec ? { pct: Math.round(x.pct), resetAt: x.resets_at * 1000 } : { pct: 0, resetAt: 0 });
+  const err = usage.err || (USAGE_ON ? '' : 'off');
+  if (usage.at && now - usage.at < USAGE_FRESH) return { src: 'api', at: usage.at, s: cut(usage.s), w: cut(usage.w), err };
+  const ju = d && typeof d.updated === 'number' ? d.updated * 1000 : 0;
+  if (usage.at && usage.at >= ju) return { src: 'api', old: true, at: usage.at, s: cut(usage.s), w: cut(usage.w), err };
+  if (ju) return { src: 'limits.json', old: true, at: ju, s: jw(d.five_hour), w: jw(d.seven_day), err };
+  return { src: '', old: true, at: 0, s: null, w: null, err };
 }
 
 // Second, read-only limit signal: the 429 usage-limit records Claude Code writes into the transcripts
@@ -945,6 +1003,7 @@ function devRoute(url, res) {
   try {
     const body = JSON.parse(q.get('e') || '{}');
     if (body.op === 'ci') { global.ci = body.ci || null; if (global.ci && global.ci.state === 'red') { const raw = global.ci.jobs; delete global.ci.jobs; Object.assign(global.ci, mapJobs(global.ci, raw)); } global.deploy = body.deploy || global.deploy; if (body.red) pushFx({ type: 'ci_red', at: Date.now(), name: (body.ci && body.ci.name) || 'CI' }); }
+    else if (body.op === 'usage') { if (body.fail) { usage.err = body.fail; usage.at = body.at || usage.at; } else Object.assign(usage, { s: body.s, w: body.w, at: body.at || Date.now(), err: '' }); }
     else if (body.op === 'push') { global.lastPush = { msg: body.msg || 'development', at: Date.now(), id: body.id || '' }; }
     lastSnapshot = '';
     res.writeHead(200, { ...SEC, 'Content-Type': 'text/plain' }); res.end('ok');
@@ -985,6 +1044,7 @@ server.listen(PORT, HOST, async () => {
   console.log(`agent-floor on http://127.0.0.1:${PORT}${DEV ? ' (dev injector on)' : ''}`);
   await scanRepo().catch(() => {});
   setInterval(() => scanRepo().catch(() => {}), 60 * 60_000).unref();
+  if (USAGE_ON) usageLoop();
   await scanLimits().catch(() => {});
   setInterval(() => scanLimits().catch(() => {}), DEV ? 3000 : 20_000).unref();
   await loop();

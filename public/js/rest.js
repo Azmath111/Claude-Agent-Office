@@ -2,7 +2,7 @@
 // floor mat; on reset they wake and stretch. Weekly limit: a bus stops at the door, everyone boards in a timed
 // queue, the bus leaves and the office goes dark; on reset the bus brings everyone back.
 import { blocked } from './grid.js';
-import { PL, pathOf, BREAKOUT } from './layout.js';
+import { PL, pathOf, BREAKOUT, GAMER, GF, GYM, GYM_MATS } from './layout.js';
 import { ACT_SPOTS } from './acts.js';
 
 export const EXIT_IN = { x: -20.5, z: 17.2 };
@@ -10,6 +10,8 @@ export const DOOR_OUT = { x: -20.5, z: 18.7 };
 export const BUS = { z: 23.3, doorX: -20.5, doorZ: 21.62, door: 2.6, stopX: -20.5 + 2.6, from: 78, arriveMs: 7000, leaveMs: 6000 };
 export const FADE_MS = 650;
 const LINE_MAX = 9, BOARD_GAP = 1000, STEP_OFF_GAP = 1300, WAKE_MS = 2400;
+// Where the gym waits for its boarding slot: one row along the north side of the corridor, clear of the walking lane.
+const GYM_HOLD = { x: 26.5, z: 6.85, gap: 0.8 };
 const SOFAS = [[-19.6, 15.9], [-15.8, 15.9]].flatMap(([x, z]) => [-0.55, 0.55].map((o) => ({ x: x + o, z: z - 0.1, yaw: Math.PI, zone: 'entrance', kind: 'sofa' })));
 const BAGS = [[26.4, 16.7], [25.3, 17.0]].map(([x, z]) => ({ x, z: z - 0.05, yaw: Math.atan2(BREAKOUT.x - x, BREAKOUT.z - z), zone: 'play', kind: 'bag' }));
 const SKIP_ZONES = /^(meeting|d:server|owner)$/;
@@ -22,6 +24,8 @@ export class Rest {
     if (!h || !(h.resetAt > this.sim.now())) return null;
     return h.kind === 'weekly' ? 'away' : 'sleep';
   }
+  // The limit is over but the bus scene still runs: the top bar and panels say so until it has finished.
+  get returning() { return (this.mode === 'away' || !!this.pendingExit) && this.modeFor() !== 'away'; }
   lock(e) { return !!(this.mode === 'away' && (e.away || e.boarding)) || !!e.stepOff || !!(e.wakeAt && performance.now() - e.wakeAt < WAKE_MS); }
   desired(e) {
     if (this.mode !== 'sleep') return undefined;
@@ -77,16 +81,24 @@ export class Rest {
     const keep = new Map();
     for (const e of list) {
       const old = this.spots.get(e.id);
-      if (old && (old.kind === 'mat' || old.kind === 'bag' || old.kind === 'esofa')) { keep.set(e.id, old); used.add(old.key); }
+      if (old && (old.kind === 'mat' || old.kind === 'gmat' || old.kind === 'bag' || old.kind === 'esofa')) { keep.set(e.id, old); used.add(old.key); }
     }
     for (const e of list) {
       if (keep.has(e.id)) continue;
+      if (e.kind === 'owner') { keep.set(e.id, { x: GAMER.bed.x, z: GAMER.bed.z0 + 1.17, yaw: 0, zone: 'owner', kind: 'bed', key: 'owner-bed' }); continue; }
+      if (e.kind === 'gf') { keep.set(e.id, { ...GF.home, kind: 'bag', key: 'gf-bag' }); continue; }
+      // Anyone caught in the gym rests on the nearest free mat there instead of walking back across the office.
+      if (e.pos.x > GYM.x0) {
+        let best = -1, bd = Infinity;
+        GYM_MATS.forEach((s, i) => { const d = Math.hypot(s.x - e.pos.x, s.z - e.pos.z); if (!used.has('g' + i) && d < bd) { bd = d; best = i; } });
+        if (best >= 0) { const s = GYM_MATS[best]; keep.set(e.id, { x: s.x, z: s.z, yaw: s.yaw, zone: 'gym', kind: 'gmat', key: 'g' + best }); used.add('g' + best); continue; }
+      }
       if (e.slot && !e.slot.stand) { keep.set(e.id, { x: e.slot.x, z: e.slot.z, yaw: e.slot.yaw, zone: e.slot.zone, kind: 'desk', key: 'd' + e.slot.key }); continue; }
       const s = e.seat != null ? L.lounge[e.seat] : null;
       if (s && s.act === 'sofa' && !used.has('s' + e.seat)) { keep.set(e.id, { x: s.x, z: s.z, yaw: s.yaw, zone: s.zone, kind: 'sofa', key: 's' + e.seat }); used.add('s' + e.seat); continue; }
     }
     for (const p of sim.pets.list) if (p.seat != null) used.add('s' + p.seat);
-    const pool = [...L.lounge.map((s, i) => (s.act === 'sofa' ? { x: s.x, z: s.z, yaw: s.yaw, zone: s.zone, kind: 'esofa', key: 's' + i } : null)).filter(Boolean), ...SOFAS.map((s, i) => ({ ...s, kind: 'esofa', key: 'e' + i })), ...BAGS.map((s, i) => ({ ...s, key: 'b' + i })), ...this.matSpots().map((s, i) => ({ ...s, key: 'm' + i }))];
+    const pool = [...L.lounge.map((s, i) => (s.act === 'sofa' ? { x: s.x, z: s.z, yaw: s.yaw, zone: s.zone, kind: 'esofa', key: 's' + i } : null)).filter(Boolean), ...SOFAS.map((s, i) => ({ ...s, kind: 'esofa', key: 'e' + i })), ...BAGS.map((s, i) => ({ ...s, key: 'b' + i })), ...GYM_MATS.map((s, i) => ({ x: s.x, z: s.z, yaw: s.yaw, zone: 'gym', kind: 'gmat', key: 'g' + i })), ...this.matSpots().map((s, i) => ({ ...s, key: 'm' + i }))];
     const rest = list.filter((e) => !keep.has(e.id)).sort((a, b) => (a.kind === 'owner') - (b.kind === 'owner'));
     for (const e of rest) {
       let best = null, bd = Infinity;
@@ -120,7 +132,7 @@ export class Rest {
     for (const e of sim.ents.values()) {
       if (!was.has(e.id)) continue;
       const s = was.get(e.id);
-      if (!quick && !e.path && Math.hypot(e.pos.x - s.x, e.pos.z - s.z) < 0.3) e.wakeAt = t;
+      if (!quick && !e.path && s.kind !== 'bed' && Math.hypot(e.pos.x - s.x, e.pos.z - s.z) < 0.3) e.wakeAt = t;
       e.goalKey = null;
       if (quick) sim.teleport(e, sim.desired(e));
     }
@@ -139,18 +151,27 @@ export class Rest {
     const stopAt = t + BUS.arriveMs;
     const out = Math.hypot(DOOR_OUT.x - EXIT_IN.x, DOOR_OUT.z - EXIT_IN.z) + (BUS.doorZ - DOOR_OUT.z);
     const speed = 3.4 * (sim.braking ? 0.5 : 1);
-    const list = [...sim.ents.values()].filter((e) => sim.visible(e)).map((e) => ({ e, eta: sim.eta(e, { ...EXIT_IN, zone: 'entrance' }) })).sort((a, b) => a.eta - b.eta);
+    // The owner boards last, with his girlfriend at his side; she is not queued on her own.
+    const list = [...sim.ents.values()].filter((e) => sim.visible(e) && e.kind !== 'gf').map((e) => ({ e, eta: sim.eta(e, { ...EXIT_IN, zone: 'entrance' }) })).sort((a, b) => (a.e.kind === 'owner') - (b.e.kind === 'owner') || a.eta - b.eta);
+    // Soonest out takes the far end of the row, so nobody walks through a figure already waiting.
+    const gym = list.filter((it) => this.inGym(it.e));
+    gym.forEach((it, i) => {
+      const spot = { x: GYM_HOLD.x - GYM_HOLD.gap * (gym.length - 1 - i), z: GYM_HOLD.z, yaw: -Math.PI / 2, zone: null, key: 'rest:hold' + i };
+      sim.walkTo(it.e, spot);
+      it.fromHold = sim.eta({ pos: spot, zone: null }, { ...EXIT_IN, zone: 'entrance' });
+    });
     let prev = -Infinity;
     for (const it of list) {
       const arrive = Math.max(stopAt - (out / speed) * 1000 + 700, prev + BOARD_GAP, t + it.eta);
       prev = arrive;
       it.e.boarding = true;
-      it.e.boardAt = arrive - it.eta;
+      it.e.boardAt = arrive - (it.fromHold ?? it.eta);
     }
     this.queue = list.map((x) => x.e);
     this.line = [];
     this.bus.expect = list.length;
   }
+  inGym(e) { return e.pos.x > GYM.x0 || !!(e.path && e.path.pts[e.path.pts.length - 1].x > GYM.x0); }
   // Boarders queue in one row along the inside of the front wall, 0.75 m apart, and step out one at a time;
   // when the row is full the rest wait where they are.
   slot(i) { return { x: -20.5 - 0.75 * i, z: 17.2, yaw: Math.PI, zone: 'entrance' }; }
@@ -220,7 +241,7 @@ export class Rest {
     } else if (B.phase === 'board' || B.phase === 'unload') {
       B.doors = Math.min(1, (t - B.t1) / 600);
       if (B.phase === 'unload' && B.doors >= 1) {
-        const left = [...sim.ents.values()].filter((e) => e.away);
+        const left = [...sim.ents.values()].filter((e) => e.away && e.kind !== 'gf');
         if (left.length && t - (B.lastOff || 0) > STEP_OFF_GAP) { B.lastOff = t; this.stepOff(left.sort((a, b) => (a.kind === 'owner') - (b.kind === 'owner'))[0]); }
         if (!left.length && ![...sim.ents.values()].some((e) => e.stepOff && Math.hypot(e.pos.x - BUS.doorX, e.pos.z - BUS.doorZ) < 1.2)) { B.phase = 'close'; B.t2 = t; }
       }
@@ -243,8 +264,13 @@ export class Rest {
       const s = this.spots.get(e.id);
       if (!s || e.path || Math.hypot(e.pos.x - s.x, e.pos.z - s.z) > 0.35) return null;
       if (s.kind === 'desk') return { pose: 'deskNap', sit: true, zzz: true };
-      if (s.kind === 'mat') return { pose: 'lie', sit: false, zzz: true, lie: true };
-      return { pose: 'doze', sit: true, zzz: true, low: s.kind === 'bag' };
+      if (s.kind === 'mat' || s.kind === 'gmat') return { pose: 'lie', sit: false, zzz: true, lie: true };
+      if (s.kind === 'bed') return { pose: 'lie', sit: false, zzz: true, lie: true, bed: true };
+      return { pose: 'doze', sit: true, zzz: true, low: s.kind === 'bag', blanket: e.kind === 'gf' };
+    }
+    if (this.mode === 'away' && e.boarding && e.kind !== 'owner' && !e.path) {
+      const h = e.slot || (e.seat != null ? this.sim.L.lounge[e.seat] : null);
+      if (!h || Math.hypot(e.pos.x - h.x, e.pos.z - h.z) > 0.35) return { pose: 'stand', sit: false };
     }
     if (e.wakeAt && t - e.wakeAt < WAKE_MS && !e.path) return { pose: 'stretch', sit: !!(e.slot && !e.slot.stand) || (e.seat != null && (this.sim.L.lounge[e.seat] || {}).act === 'sofa') };
     return null;

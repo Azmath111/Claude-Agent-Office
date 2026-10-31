@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { Kit, G, hash, damp } from './kit3d.js';
 import { propOf } from './personas.js';
+import { exPose } from './workout.js';
 
 const SEAT_H = 0.5, STAND_H = 0.78;
 const SHIRTS = ['#3d5a80', '#e07a5f', '#81b29a', '#f2cc8f', '#6d597a', '#457b9d', '#e76f51', '#2a9d8f', '#bc6c25', '#577590', '#c44536', '#4d908e'];
@@ -73,6 +74,8 @@ const boneMat = new THREE.MeshLambertMaterial({ color: '#f1ede2', transparent: t
 const holeMat = new THREE.MeshBasicMaterial({ color: '#1d1f24', transparent: true, opacity: 0 });
 const boneCyl = new THREE.CylinderGeometry(0.035, 0.035, 1, 8), boneKnob = new THREE.SphereGeometry(0.055, 10, 8), skullGeo = new THREE.SphereGeometry(0.27, 18, 14), holeGeo = new THREE.SphereGeometry(0.055, 10, 8), ribGeo = new THREE.TorusGeometry(0.17, 0.022, 6, 18, Math.PI * 1.4);
 const flushGeo = new THREE.SphereGeometry(0.262, 16, 12);
+const mouthGeo = new THREE.SphereGeometry(0.05, 10, 8);
+const mouthMat = new THREE.MeshBasicMaterial({ color: '#4a2620' });
 const flushMat = new THREE.MeshBasicMaterial({ color: '#e0453a', transparent: true, opacity: 0.32, depthWrite: false });
 let angryMat = null;
 function grumbleMat() {
@@ -106,6 +109,29 @@ function zzzMat() {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   return (zMat = new THREE.SpriteMaterial({ map: t, depthWrite: false, transparent: true, toneMapped: false }));
 }
+let alMat = null;
+function alertMat() {
+  if (alMat) return alMat;
+  const c = document.createElement('canvas'); c.width = 128; c.height = 80;
+  const g = c.getContext('2d');
+  g.shadowColor = 'rgba(0,0,0,0.22)'; g.shadowBlur = 8; g.shadowOffsetY = 2;
+  g.fillStyle = '#ffffff'; g.beginPath(); g.roundRect(30, 6, 68, 58, 29); g.fill();
+  g.beginPath(); g.moveTo(52, 60); g.lineTo(44, 76); g.lineTo(66, 62); g.fill();
+  g.shadowColor = 'transparent'; g.fillStyle = '#25272A'; g.fillRect(58, 16, 12, 28); g.beginPath(); g.arc(64, 52, 6.5, 0, Math.PI * 2); g.fill();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return (alMat = new THREE.SpriteMaterial({ map: t, depthWrite: false, transparent: true, toneMapped: false }));
+}
+let swMat = null;
+function sweatMat() {
+  if (swMat) return swMat;
+  const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = '#9cc3e0'; g.strokeStyle = 'rgba(40,60,90,0.55)'; g.lineWidth = 3;
+  g.beginPath(); g.moveTo(32, 6); g.bezierCurveTo(46, 26, 52, 36, 52, 42); g.arc(32, 42, 20, 0, Math.PI); g.bezierCurveTo(12, 36, 18, 26, 32, 6); g.fill(); g.stroke();
+  g.fillStyle = 'rgba(255,255,255,0.85)'; g.beginPath(); g.arc(25, 42, 5, 0, Math.PI * 2); g.fill();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return (swMat = new THREE.SpriteMaterial({ map: t, depthWrite: false, transparent: true, toneMapped: false }));
+}
 let qMat = null;
 function questionMat() {
   if (qMat) return qMat;
@@ -126,6 +152,7 @@ function win(t, period, start, len) {
 }
 
 function looks(type) {
+  if (type === 'girlfriend') return { shirt: '#e3a6b8', skin: '#f1c7a5', hair: '#5b3424', style: 0, pants: '#46506a' };
   const h = hash(type || 'agent');
   return {
     shirt: type === 'main' ? '#2d3340' : type === 'owner' ? '#2f4a6d' : SHIRTS[h % SHIRTS.length],
@@ -174,6 +201,16 @@ const part = (target, describe) => {
   return first;
 };
 
+// Holds used by few figures are built on first use, so an idle figure stays as light as before.
+const LAZY = {
+  towel: (k) => { k.add(G.rbox(0.05, 0.3, 0.16, 0.02), '#f4f1ea', 0, -0.08, -0.06); k.add(G.box(0.055, 0.03, 0.165), '#7fb0d9', 0, -0.14, -0.06); },
+  dumbbell: (k) => { k.add(G.cyl(0.018, 0.018, 0.2), '#3a3f47', 0, -0.03, 0, { rz: Math.PI / 2 }); for (const s of [-1, 1]) k.add(G.cyl(0.05, 0.05, 0.05, 10), '#25272a', s * 0.1, -0.03, 0, { rz: Math.PI / 2 }); },
+  dumbbellL: (k) => LAZY.dumbbell(k),
+  book: (k) => { k.add(G.box(0.03, 0.2, 0.26), '#b5546a', 0, -0.03, -0.12, { rz: 0.5 }); k.add(G.box(0.035, 0.18, 0.24), '#f6f5f1', 0.004, -0.03, -0.12, { rz: 0.5 }); },
+  sketch: (k) => { k.add(G.box(0.012, 0.26, 0.2), '#f6f5f1', 0, -0.05, -0.12, { rz: 0.5 }); k.add(G.box(0.014, 0.05, 0.2), '#6d597a', 0, 0.07, -0.12, { rz: 0.5 }); },
+  snack: (k) => { k.add(G.cyl(0.1, 0.09, 0.02, 12), '#f4f1ea', 0, -0.02, -0.08); for (const [x, z] of [[-0.03, -0.06], [0.03, -0.09], [0.0, -0.11]]) k.add(G.sph(0.03, 8, 6), '#c98a4b', x, 0.01, z, { sy: 0.5 }); },
+};
+
 export class Figure {
   constructor(e, opts) {
     this.id = e.id;
@@ -208,6 +245,17 @@ export class Figure {
       if (!hat && L.style === 2) k.add(G.rbox(0.46, 0.36, 0.16, 0.07), L.hair, 0, -0.1, 0.13);
       if (!hat && L.style === 3) for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2; k.add(G.sph(0.075, 8, 6), L.hair, Math.cos(a) * 0.12, 0.24, Math.sin(a) * 0.12 + 0.03); }
       addProp(k, prop);
+      if (e.type === 'girlfriend') {
+        k.add(G.rbox(0.5, 0.5, 0.18, 0.08), L.hair, 0, -0.14, 0.13);
+        for (const x of [-1, 1]) k.add(G.rbox(0.09, 0.34, 0.12, 0.04), L.hair, x * 0.24, -0.1, -0.06);
+        k.add(G.sph(0.045, 8, 6), '#f19ab2', 0.2, 0.15, -0.14);
+      }
+      if (e.type === 'owner') {
+        k.add(G.tor(0.285, 0.026, 6, 18, Math.PI), DARK, 0, 0.03, 0);
+        for (const x of [-1, 1]) { k.add(G.cyl(0.085, 0.085, 0.08, 14), DARK, x * 0.27, 0, 0, { rz: Math.PI / 2 }); k.add(G.cyl(0.06, 0.06, 0.02, 14), '#b48cff', x * 0.315, 0, 0, { rz: Math.PI / 2, cast: false }); }
+        k.add(G.box(0.018, 0.018, 0.3), DARK, 0.19, -0.09, -0.12, { ry: 0.67, rx: 0.3 });
+        k.add(G.sph(0.032, 8, 6), DARK, 0.09, -0.14, -0.24);
+      }
     });
     this.torso.add(this.head);
     for (const [arm, x] of [[this.armL, -1], [this.armR, 1]]) {
@@ -241,6 +289,8 @@ export class Figure {
     this.badge = new THREE.Sprite(badgeMat('amber', opts.TONE)); this.badge.visible = false; this.badge.renderOrder = 5; this.root.add(this.badge);
     this.badgeKind = null; this.badgeS = 0; this.badgeV = 0;
     this.hit = new THREE.Mesh(hitGeo, hitMat); this.hit.userData.id = e.id; this.root.add(this.hit);
+    if (e.type === 'girlfriend') this.flip.scale.setScalar(0.94);
+    this.x = { by: null, bz: 0, brx: 0, ll: null, lr: null, sl: null, sr: null, asL: 1, asR: 1 }; this.xw = 0; this.xOn = false;
     this.phase = (hash(e.id) % 1000) / 160;
     this.zzz = new THREE.Sprite(zzzMat()); this.zzz.visible = false; this.zzz.renderOrder = 5; this.zzz.scale.setScalar(0.5); this.root.add(this.zzz);
     this.lie = 0;
@@ -305,6 +355,22 @@ export class Figure {
     if (!this.fadeMat) { this.baseMat = this.lodMeshes[0].material; this.fadeMat = this.baseMat.clone(); this.fadeMat.transparent = true; this.fadeMat.depthWrite = false; for (const m of this.lodMeshes) m.material = this.fadeMat; }
     this.fadeMat.opacity = Math.max(0, a);
   }
+  ensureHold(name) {
+    if (this.holds[name] || !LAZY[name]) return;
+    let at = this.hand;
+    if (name === 'dumbbellL') { if (!this.handL) { this.handL = new THREE.Group(); this.handL.position.set(0, -0.36, -0.02); this.handL.matrixAutoUpdate = false; this.handL.updateMatrix(); this.armL.add(this.handL); } at = this.handL; }
+    lodSink = this.lodMeshes;
+    const g = new THREE.Group(); g.matrixAutoUpdate = false; part(g, LAZY[name]); lodSink = null;
+    for (const m of g.children) m.visible = !this.bodyHidden && m.userData.fine === this.fine;
+    at.add(g); g.updateMatrix(); this.holds[name] = g; this.holdList.push([name, g]);
+  }
+  setBlanket(on) {
+    if (on && !this.blanket) {
+      const k = new Kit(); k.add(G.rbox(0.7, 0.2, 0.82, 0.08), '#e9b7c6', 0, 0, 0); k.add(G.rbox(0.6, 0.05, 0.14, 0.02), '#f7e3ea', 0, 0.09, -0.3);
+      const m = k.build(false).children[0]; m.position.set(0, 0.42, 0.26); m.matrixAutoUpdate = false; m.updateMatrix(); this.root.add(m); this.blanket = m;
+    }
+    if (this.blanket) this.blanket.visible = !!on;
+  }
   setWf(col) {
     if (col === this.wfCol) return;
     this.wfCol = col; this.wf.visible = !!col;
@@ -343,17 +409,34 @@ export class Figure {
     this.lie = reduce ? lieGoal : damp(this.lie, lieGoal, 6, dt);
     if (Math.abs(this.lie - lieGoal) > 0.002) busy = true;
     const lie = this.lie, low = p.low ? 0.14 : 0;
-    this.body.position.y = (STAND_H + (SEAT_H - low - STAND_H) * s) * (1 - lie) + 0.24 * lie + this.hop * 0.25 + breath * 0.006;
+    this.body.position.y = (STAND_H + (SEAT_H - low - STAND_H) * s) * (1 - lie) + (p.bed ? 0.6 : 0.24) * lie + this.hop * 0.25 + breath * 0.006;
     this.body.rotation.x = lie * (Math.PI / 2);
     const walk = p.walk && !reduce;
-    this.walkPhase = walk ? this.walkPhase + dt * 12 : 0;
-    const sw = walk ? sin(this.walkPhase) * 0.65 : 0;
+    const rush = walk && p.rush ? p.rush : 0;
+    this.walkPhase = walk ? this.walkPhase + dt * 12 * (rush ? 1 + (rush - 1) * 0.6 : 1) : 0;
+    const sw = walk ? sin(this.walkPhase) * (rush ? 0.8 : 0.65) : 0;
     if (walk) { this.body.position.y += Math.abs(sin(this.walkPhase)) * 0.04; busy = true; }
     const q = this.q;
     q.lx = 0; q.rx = 0; q.lz = 0; q.rz = 0; q.tx = breath * 0.02; q.tz = 0; q.hx = 0; q.hy = 0; q.hz = 0;
     let w = 0;
     switch (p.pose) {
-      case 'walk': q.lx = -sw * 0.8; q.rx = sw * 0.8; break;
+      case 'walk': if (rush) { q.lx = 0.4 - sw * 1.1; q.rx = 0.4 + sw * 1.1; q.lz = 0.12; q.rz = -0.12; q.tx += 0.2; q.hx = -0.08; } else { q.lx = -sw * 0.8; q.rx = sw * 0.8; } break;
+      // Gamer at the PC: left hand on the keys, right on the mouse with quick twitchy flicks, an occasional lean-in;
+      // a fist pump or a frustrated head shake follows the game's own events.
+      case 'game': {
+        const f = p.freeze ? 0 : live, lean = win(tt, 9, 3, 2.4) * f;
+        q.lx = 1.2 + sin(tt * 26) * 0.06 * f; q.lz = 0.3;
+        q.rx = 1.15 + (sin(tt * 31) * 0.05 + sin(tt * 17.3 + 1) * 0.07) * f; q.rz = -0.32 + sin(tt * 23.1) * 0.06 * f;
+        q.tx += 0.12 + lean * 0.16; q.hx = -0.06 + lean * 0.08; q.hy = sin(tt * 0.9) * 0.06 * f;
+        if (p.tap != null) q.rx += Math.sin(Math.min(1, p.tap) * Math.PI) * 0.28;
+        const fx = p.gfx;
+        if (fx && live) {
+          const e = fx.e;
+          if (fx.kind === 'pump') { const k = env(e, 0, 1.2); q.rx = q.rx * (1 - k) + (2.75 + sin(e * 16) * 0.22) * k; q.rz -= 0.1 * k; q.tx -= 0.2 * k; q.hx -= 0.2 * k; this.body.position.y += Math.abs(sin(e * 16)) * 0.03 * k; }
+          else { const k = env(e, 0, 1.3); q.hy += sin(e * 22) * 0.32 * k; q.tx -= 0.16 * k; q.lx = q.lx * (1 - k) + 0.7 * k; q.rx = q.rx * (1 - k) + 0.7 * k; q.hx += 0.1 * k; }
+        }
+        break;
+      }
       case 'type': {
         const pause = p.hard ? 0 : win(tt, 9, 5.5, 1.7) * live, typing = live * (1 - pause), fq = p.hard ? 36 : 22, am = p.hard ? 0.2 : 0.13;
         q.lx = 1.25 + sin(tt * fq) * am * typing; q.rx = 1.25 + sin(tt * fq + 2.1) * am * typing; q.lz = 0.25; q.rz = -0.25;
@@ -424,9 +507,33 @@ export class Figure {
       case 'huddle': q.lx = 0.6; q.rx = 0.9 + sin(tt * 5) * 0.3 * live; q.rz = -0.15; break;
       case 'reshuffle': q.lx = 1.1 + sin(tt * 8) * 0.25 * live; q.rx = 1.1 + sin(tt * 8 + 1.6) * 0.25 * live; q.lz = 0.3; q.rz = -0.3; q.tx += 0.1; break;
       case 'hold': q.rx = 0.6; q.lx = 0.2; q.hy = sin(tt * 0.5) * 0.15 * live; break;
+      case 'ex': { const x = this.x; x.by = null; x.bz = 0; x.brx = 0; x.ll = x.lr = x.sl = x.sr = null; x.asL = x.asR = 1; exPose(p.ex, p.exT, q, x); break; }
+      case 'hug': q.lx = 1.35; q.rx = 1.35; q.lz = 0.72; q.rz = -0.72; q.tx += 0.14; q.hx = 0.08; q.hz = 0.2; break;
+      case 'clap': { const c = sin(tt * 15); q.lx = 1.35; q.rx = 1.35; q.lz = 0.62 + c * 0.28 * live; q.rz = -0.62 - c * 0.28 * live; q.hx = -0.1; break; }
+      case 'point': q.rx = 1.45; q.rz = -0.1; q.lx = 0.2; q.hx = -0.05; break;
+      case 'shoulder': q.rx = 1.25 + sin(tt * 5) * 0.09 * live; q.rz = -0.1; q.lx = 0.2; q.tx += 0.14; q.hx = 0.12; break;
+      case 'ruffle': q.rx = 1.95 + sin(tt * 13) * 0.13 * live; q.rz = -0.15 + sin(tt * 11) * 0.15 * live; q.lx = 0.7; q.tx += 0.1; q.hx = 0.1; break;
+      case 'five': q.rx = 2.75; q.rz = 0.1; q.lx = 0.2; q.hx = -0.15; break;
       case 'stand': default: q.lx = 0.08 + sin(tt * 1.1) * 0.03 * live; q.rx = 0.08 + sin(tt * 1.1 + 1) * 0.03 * live; q.tz = sin(tt * 0.4) * 0.03 * live; q.hy = sin(tt * 0.33) * 0.3 * live; break;
     }
+    // Tired (usage at 90% or more): a slight slump; a yawn lifts a hand to the mouth, tips the head back and opens the mouth.
+    if (p.tired && !reduce) { q.tx += 0.07; q.hx += p.walk ? 0.07 : 0.12; }
+    const yw = p.yawn && !reduce ? Math.sin(Math.min(1, p.yawn) * Math.PI) : 0;
+    if (yw > 0) {
+      const m = Math.min(1, yw * 1.6);
+      q.rx = q.rx * (1 - m) + 2.4 * m; q.rz = q.rz * (1 - m) - 0.6 * m;
+      q.hx = q.hx * (1 - yw) - 0.32 * yw; q.tx -= 0.12 * yw;
+      if (!p.sit && !p.walk) { q.lx = q.lx * (1 - yw) + 0.5 * yw; q.lz -= 0.15 * yw; }
+    }
+    if (yw > 0.04 && !this.mouth) { this.mouth = new THREE.Mesh(mouthGeo, mouthMat); this.mouth.matrixAutoUpdate = false; this.mouth.position.set(0, -0.1, -0.226); this.head.add(this.mouth); this.nodes.push(this.mouth); }
+    if (this.mouth) { this.mouth.visible = yw > 0.04; if (yw > 0.04) this.mouth.scale.set(1.05, 0.35 + yw * 1.15, 0.45); }
     if (p.look != null) q.hy = q.hy * 0.25 + p.look;
+    if (p.ex === 'kneel') { q.rx = 1.0; q.lx = 0.4; q.tx += 0.3; q.hx = 0.2; q.hz = 0.38; }
+    if (p.arm === 'five') { q.lx = 2.7; q.lz = 0.1; }
+    else if (p.arm === 'hand') { q.lx = 0.75; q.lz = -0.25; q.hy = q.hy * 0.5 + 0.3; }
+    else if (p.arm === 'ruffled') { q.hz += sin(tt * 11) * 0.12; q.hx += 0.1; }
+    if (p.handOut === 'R') { q.rx = 0.3; q.rz = 0.35; } else if (p.handOut === 'L') { q.lx = 0.3; q.lz = -0.35; }
+    if (p.wipe && live) { q.rx = 2.5 + sin(tt * 9) * 0.12; q.rz = -0.6 + sin(tt * 7) * 0.1; q.hx += 0.14; q.hz += 0.08; }
     if (p.cheer && !reduce) { this.body.position.y += Math.abs(sin(tt * 8)) * 0.09; q.lx = 2.9; q.rx = 2.9; q.lz = -0.25 + sin(tt * 12) * 0.1; q.rz = 0.25 - sin(tt * 12) * 0.1; q.hx = -0.25; }
     if (p.say && !reduce) {
       if (p.pose !== 'sip') { q.rx = (p.sit ? 0.75 : 1.0) + sin(tt * 6.5) * 0.3; q.rz = -0.25 + sin(tt * 4.1) * 0.12; }
@@ -478,16 +585,32 @@ export class Figure {
     this.flip.rotation.y = Math.PI + turn;
     if (this.shake > 0) { q.hy += sin(this.shake * 30) * 0.35 * this.shake; this.shake = Math.max(0, this.shake - dt * 1.3); busy = true; }
     if (this.flinch > 0) { q.tx -= 0.35 * this.flinch; this.flinch = Math.max(0, this.flinch - dt * 2.4); busy = true; }
-    const lam = reduce ? 1e9 : 12, l14 = reduce ? 1e9 : 14, l8 = reduce ? 1e9 : 8, l6 = reduce ? 1e9 : 6;
+    const ex = p.pose === 'ex';
+    const lam = reduce ? 1e9 : ex ? 26 : 12, l14 = reduce ? 1e9 : ex ? 40 : 14, l8 = reduce ? 1e9 : p.snap ? 26 : 8, l6 = reduce ? 1e9 : ex ? 20 : 6;
     this.dt = dt;
-    if (this.set(this.legL, 'x', s * (Math.PI / 2) + sw, l14)) busy = true;
-    if (this.set(this.legR, 'x', s * (Math.PI / 2) - sw, l14)) busy = true;
-    if (this.set(this.shinL, 'x', -s * (Math.PI / 2) - (walk ? Math.max(0, -sin(this.walkPhase)) * 0.7 : 0), l14)) busy = true;
-    if (this.set(this.shinR, 'x', -s * (Math.PI / 2) - (walk ? Math.max(0, sin(this.walkPhase)) * 0.7 : 0), l14)) busy = true;
+    // Exercise goals fade in over the normal pose, so stepping onto or off a machine never pops.
+    const X = this.x;
+    this.xw = reduce ? (ex ? 1 : 0) : damp(this.xw, ex ? 1 : 0, 7, dt);
+    if (this.xw < 0.002 && !ex) this.xw = 0;
+    const xw = this.xw;
+    if (xw > 0 || this.xOn) {
+      const b = this.body;
+      if (X.by != null) b.position.y += (X.by - b.position.y) * xw;
+      b.position.z = X.bz * xw; b.rotation.x += (X.brx - b.rotation.x) * xw;
+      this.armL.scale.y = 1 + (X.asL - 1) * xw; this.armR.scale.y = 1 + (X.asR - 1) * xw;
+      this.xOn = xw > 0;
+      if (!ex) busy = true;
+    }
+    const mix = (base, goal) => (goal == null ? base : base + (goal - base) * xw);
+    const fl = this.set(this.legL, 'x', mix(s * (Math.PI / 2) + sw, X.ll), l14), fr = this.set(this.legR, 'x', mix(s * (Math.PI / 2) - sw, X.lr), l14);
+    const fs = this.set(this.shinL, 'x', mix(-s * (Math.PI / 2) - (walk ? Math.max(0, -sin(this.walkPhase)) * 0.7 : 0), X.sl), l14), ft = this.set(this.shinR, 'x', mix(-s * (Math.PI / 2) - (walk ? Math.max(0, sin(this.walkPhase)) * 0.7 : 0), X.sr), l14);
+    if (!ex && (fl || fr || fs || ft)) busy = true;
     this.set(this.armL, 'x', q.lx, lam); this.set(this.armR, 'x', q.rx, lam); this.set(this.armL, 'z', q.lz, lam); this.set(this.armR, 'z', q.rz, lam);
     this.set(this.torso, 'x', -q.tx, l6); this.set(this.torso, 'z', q.tz, l6);
     this.set(this.head, 'x', q.hx, l8); this.set(this.head, 'y', q.hy, l8); this.set(this.head, 'z', q.hz, l8);
-    for (let i = 0; i < this.holdList.length; i++) this.holdList[i][1].visible = p.hold === this.holdList[i][0];
+    if (p.hold) { this.ensureHold(p.hold); if (p.hold === 'dumbbell') this.ensureHold('dumbbellL'); }
+    for (let i = 0; i < this.holdList.length; i++) { const n = this.holdList[i][0]; this.holdList[i][1].visible = p.hold === n || (n === 'dumbbellL' && p.hold === 'dumbbell'); }
+    if (p.blanket || this.blanket) this.setBlanket(p.blanket);
     const goal = this.badgeKind ? 0.46 : 0;
     if (reduce) this.badgeS = goal; else { this.badgeV += ((goal - this.badgeS) * 260 - this.badgeV * 20) * Math.min(dt, 0.05); this.badgeS += this.badgeV * Math.min(dt, 0.05); }
     if (Math.abs(this.badgeS - goal) > 0.003 || Math.abs(this.badgeV) > 0.01) busy = true; else this.badgeS = goal;
@@ -500,7 +623,7 @@ export class Figure {
     this.zzz.visible = !!p.zzz;
     if (p.zzz) {
       const k = reduce ? 0.5 : (t * 0.35 + this.phase) % 1;
-      if (lie > 0.5) this.zzz.position.set(0.15, 0.75 + k * 0.35, -0.75);
+      if (lie > 0.5) this.zzz.position.set(0.15, (p.bed ? 1.1 : 0.75) + k * 0.35, -0.75);
       else if (p.pose === 'deskNap') this.zzz.position.set(0.25, 1.55 + k * 0.35, 0.35);
       else this.zzz.position.set(0.3, 1.75 - low + k * 0.35, 0.05);
       this.zzz.material.opacity = 1;
@@ -508,10 +631,18 @@ export class Figure {
       this.zzzK = k;
     }
     const talk = !!p.say && !reduce;
-    this.dots.visible = talk || ask || (mad && !reduce);
-    if (mad && !reduce) { this.dots.material = grumbleMat(); this.dots.position.set(-0.34, 2.22 - s * 0.32, 0); }
+    this.dots.visible = talk || ask || (mad && !reduce) || !!p.alert;
+    const pop = p.alert ? (reduce ? 1 : 1 - Math.pow(1 - Math.min(1, p.alertK || 0), 3)) : 1;
+    this.dots.scale.set(0.42 * (0.85 + 0.15 * pop), 0.26 * (0.85 + 0.15 * pop), 1);
+    if (p.alert) { this.dots.material = alertMat(); this.dots.position.set(-0.34, 2.22 - s * 0.32, 0); }
+    else if (mad && !reduce) { this.dots.material = grumbleMat(); this.dots.position.set(-0.34, 2.22 - s * 0.32, 0); }
     else if (ask) { this.dots.material = questionMat(); this.dots.position.set(-0.34, 2.22 - s * 0.32, 0); }
     else if (talk) { this.dots.material = dotsMat(1 + (Math.floor(t * 3.2) % 3)); this.dots.position.set(-0.34, 2.22 - s * 0.32, 0); }
+    if (p.sweat && !this.sweat) { this.sweat = new THREE.Sprite(sweatMat()); this.sweat.renderOrder = 5; this.sweat.matrixAutoUpdate = false; this.root.add(this.sweat); this.nodes.push(this.sweat); }
+    if (this.sweat) {
+      this.sweat.visible = !!p.sweat;
+      if (p.sweat) { const k = reduce ? 0.3 : (t * 0.9 + this.phase) % 1; this.sweat.position.set(-0.27, 1.76 - s * 0.32 - k * 0.12, 0.08); this.sweat.scale.setScalar(0.13); this.sweat.material.opacity = reduce ? 1 : Math.min(1, (1 - k) * 3); }
+    }
     this.commit();
     return busy;
   }

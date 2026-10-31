@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { OrbitControls } from '/vendor/OrbitControls.js';
-import { PL, OWNER_DOOR, OWNER_SPOT, LAB_WALL, MEET_SCREEN, BREAKOUT, HOLD } from './layout.js';
+import { PL, SITE, OWNER_DOOR, OWNER_IN, GAMER, LAB_WALL, MEET_SCREEN, BREAKOUT, HOLD, GYM } from './layout.js';
+import { syncGym, clockOf } from './gym3d.js';
+import { working, setAt } from './workout.js';
+import { drawStream } from './stream3d.js';
+import { RUSH_K, BACK_K } from './gamer.js';
 import { TONE, toneOf, WORKING, BLOCK_ZONE, BLOCK_LABEL } from './sim.js';
 import { BUS, FADE_MS } from './rest.js';
 import { nameOf } from './personas.js';
@@ -21,6 +25,7 @@ const FPS = 60;
 const LIFE = 60;
 const angDiff = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 const clampL = (v) => Math.max(-1.0, Math.min(1.0, v));
+const finiteV = (v) => !!v && Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z);
 const RUN_COLS = ['#6d597a', '#2a9d8f', '#e76f51', '#457b9d', '#bc6c25'];
 const runCol = (id) => RUN_COLS[hash(id) % RUN_COLS.length];
 const SIT_GESTURE = new Set(['sitSide', 'reshuffle']);
@@ -64,7 +69,7 @@ export class Scene3D {
     this.sun.position.set(-22, 40, 26); this.sun.target.position.set(0, 0, 0);
     if (this.shadows) {
       this.sun.castShadow = true;
-      const sc = this.sun.shadow.camera; sc.left = -36; sc.right = 36; sc.top = 26; sc.bottom = -26; sc.near = 5; sc.far = 110;
+      const sc = this.sun.shadow.camera; sc.left = -42; sc.right = 42; sc.top = 26; sc.bottom = -26; sc.near = 5; sc.far = 110;
       this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.04; this.sun.shadow.radius = 4;
     }
     this.scene.add(this.hemi, this.sun, this.sun.target);
@@ -94,8 +99,8 @@ export class Scene3D {
     if (onProgress) onProgress(0.3);
     Kit.rec = [];
     this.H = buildOffice(this.scene, this.sim.L, { shadows: this.shadows });
-    this.doorGlow = new THREE.Mesh(new THREE.CircleGeometry(1.6, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: TONE.amber, transparent: true, opacity: 0.28, depthWrite: false, toneMapped: false }));
-    this.doorGlow.position.set(OWNER_SPOT.x, 0.05, OWNER_SPOT.z); this.doorGlow.visible = false; this.doorGlow.renderOrder = 1;
+    this.doorGlow = new THREE.Mesh(new THREE.CircleGeometry(1.2, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: TONE.amber, transparent: true, opacity: 0.28, depthWrite: false, toneMapped: false }));
+    this.doorGlow.position.set(OWNER_IN.x - 0.2, 0.05, OWNER_IN.z); this.doorGlow.visible = false; this.doorGlow.renderOrder = 1;
     this.scene.add(this.doorGlow);
     const dt = canvasTex(512, 320);
     this.detail = { tex: dt, key: '', slot: null, mesh: new THREE.Mesh(new THREE.PlaneGeometry(this.H.screens.MON.w, this.H.screens.MON.h), new THREE.MeshBasicMaterial({ map: dt, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })) };
@@ -111,7 +116,7 @@ export class Scene3D {
     this.sunMat = new THREE.MeshBasicMaterial({ color: '#fff3c4', transparent: true, opacity: 0.35, depthWrite: false, toneMapped: false });
     this.sunbeam = new THREE.Mesh(sg, this.sunMat); this.sunbeam.position.set(SUN.x, 0.04, SUN.z); this.sunbeam.renderOrder = 1; this.scene.add(this.sunbeam);
     this.buildGames();
-    this.sim.L.grid = makeGrid(Kit.rec, { x0: PL.x0 - 0.5, z0: PL.z0 - 0.5, x1: PL.x1 + 0.5, z1: PL.z1 + 0.5 });
+    this.sim.L.grid = makeGrid(Kit.rec, { x0: SITE.x0 - 0.5, z0: SITE.z0 - 0.5, x1: SITE.x1 + 0.5, z1: SITE.z1 + 0.5 });
     Kit.rec = null;
     this.applyDaylight(true);
     if (onProgress) onProgress(1);
@@ -158,9 +163,11 @@ export class Scene3D {
     const st = e.data.state, P = f.P;
     const atHome = !e.script && !e.path && (e.slot || e.seat != null);
     P.pose = 'stand'; P.sit = false; P.walk = false; P.hold = e.hold || null; P.look = null; P.say = false; P.listen = false; P.petLook = null;
-    P.hopKick = false; P.shakeKick = false; P.flinchKick = false; P.pace = false; P.ownerPace = false; P.greet = null; P.hard = false; P.catch = false; P.cheer = false; P.swing = 0; P.zzz = false; P.lie = false; P.low = false;
+    P.hopKick = false; P.shakeKick = false; P.flinchKick = false; P.pace = false; P.gfx = null; P.freeze = false; P.tap = null; P.rush = 0; P.snap = false; P.alert = false; P.alertK = 0; P.sweat = false; P.greet = null; P.hard = false; P.catch = false; P.cheer = false; P.swing = 0; P.zzz = false; P.lie = false; P.low = false; P.bed = false; P.tired = false; P.yawn = 0; P.ex = null; P.exT = 0; P.wipe = false; P.blanket = false; P.handOut = null; P.arm = null;
     const rp = this.sim.rest.pose(e, t);
-    if (rp) { P.pose = rp.pose; P.sit = rp.sit; P.zzz = !!rp.zzz; P.lie = !!rp.lie; P.low = !!rp.low; return P; }
+    if (rp) { P.pose = rp.pose; P.sit = rp.sit; P.zzz = !!rp.zzz; P.lie = !!rp.lie; P.low = !!rp.low; P.bed = !!rp.bed; P.blanket = !!rp.blanket; return P; }
+    if (e.kind === 'owner') return this.ownerPose(e, t, P);
+    if (e.kind === 'gf') return this.partnerPose(e, t, P);
     if (e.skel && !e.path) { P.pose = 'slump'; P.sit = !!(e.slot || (e.seat != null && LOUNGE_POSE[(this.sim.L.lounge[e.seat] || {}).act] && LOUNGE_POSE[this.sim.L.lounge[e.seat].act][1])); return P; }
     if (e.reviveAt && t - e.reviveAt < 2600 && !e.path) { P.pose = t - e.reviveAt > 1500 ? 'stretch' : 'stand'; return P; }
     if (e.path && !(e.pauseUntil > t)) { P.pose = 'walk'; P.walk = true; return P; }
@@ -170,17 +177,6 @@ export class Scene3D {
       return P;
     }
     if (e.script) { P.pose = e.bubble ? 'talk' : e.hold ? 'hold' : 'stand'; return P; }
-    if (e.kind === 'owner') {
-      let q = 0;
-      for (const x of this.sim.ents.values()) if (x.kind === 'live' && (x.data.state === 'owner' || x.data.state === 'permission')) q++;
-      if (q) { P.pose = 'read'; P.hold = 'tablet'; return P; }
-      const c = (t / 1000 + 7) % 40;
-      if (c < 12) { P.pose = 'read'; P.hold = 'phone'; }
-      else if (c < 22) { P.pose = 'sip'; P.hold = 'mug'; }
-      else if (c < 30) P.pose = 'stand';
-      else if (!this.reduce) P.ownerPace = true;
-      return P;
-    }
     const act = e.act;
     if (act && act.arrived && act.spot && act.kind !== 'roam') {
       const pet = e.patBy ? this.petById(e.patBy) : null;
@@ -190,6 +186,8 @@ export class Scene3D {
       else if (k === 'pong') { P.pose = 'paddle'; P.hold = 'paddle'; P.swing = this.games ? this.games.swing[act.spot.yaw > 0 ? 0 : 1] : 0; }
       else if (k === 'coffee') { P.pose = 'sip'; P.hold = 'mug'; }
       else if (k === 'library') P.pose = 'chin';
+      else if (k === 'gym') this.gymPose(e, f, t, P, act.spot);
+      else if (k === 'cooler') { P.pose = 'sip'; P.hold = 'mug'; P.sweat = !this.reduce; }
       else if (k === 'ci') {
         P.pose = 'fold'; P.cheer = t < (this.sim.celebrateUntil || 0);
         P.look = Math.sin(t / 1000 * 0.6 + f.phase * 3) > 0.75 ? 0.7 * Math.sign(Math.sin(f.phase * 7)) : null;
@@ -234,6 +232,75 @@ export class Scene3D {
       const list = this.sim.pets.list;
       for (let i = 0; i < list.length; i++) { const p = list[i]; if (p.target === e.id && p.act === 'worker' && !p.path) P.petLook = clampL(angDiff(e.yaw, Math.atan2(p.pos.x - e.pos.x, p.pos.z - e.pos.z))); }
     }
+    return P;
+  }
+  // One set per station: work on the shared clock, then a towel wipe; the machine reads the same clock.
+  gymPose(e, f, t, P, s) {
+    if (e.pauseUntil > t) { P.pose = 'stand'; return; }
+    const T = clockOf(s, t / 1000), on = working(T), ph = setAt(T);
+    P.sweat = !this.reduce && s.ex !== 'yoga' && ph > 6;
+    if (s.ex === 'run') { P.pose = 'walk'; P.walk = true; P.rush = on ? 2.2 : 1; if (!on) { P.wipe = true; P.hold = 'towel'; } return; }
+    P.pose = 'ex'; P.ex = s.ex; P.exT = T;
+    if (s.ex === 'curl' && on) P.hold = 'dumbbell';
+    if (!on && s.ex !== 'yoga' && s.ex !== 'bench') { P.wipe = true; P.hold = 'towel'; }
+  }
+  // Girlfriend: reading or sketching on the bean bag, the beats beside his chair, the hug, hand in hand on the way to the bus.
+  partnerPose(e, t, P) {
+    const Pt = this.sim.partner, Gm = this.sim.gamer, b = Pt.beat, reduce = this.reduce;
+    const look = (x, z) => Math.max(-1.1, Math.min(1.1, angDiff(e.yaw, Math.atan2(x - e.pos.x, z - e.pos.z))));
+    if (Pt.held) { P.walk = !!e.heldWalk; P.pose = P.walk ? 'walk' : 'stand'; P.handOut = Pt.handSide === 'L' ? 'R' : Pt.handSide === 'R' ? 'L' : null; return P; }
+    if (e.path && !(e.pauseUntil > t)) { P.pose = 'walk'; P.walk = true; return P; }
+    if (Pt.hugT0 && Gm.phase === 'hug') { P.pose = 'hug'; return P; }
+    if (b && b.stage === 'do') {
+      if (b.kind === 'pat') P.pose = 'shoulder';
+      else if (b.kind === 'ruffle') P.pose = 'ruffle';
+      else if (b.kind === 'five') P.pose = 'five';
+      else if (b.kind === 'give') P.pose = 'give';
+      else { P.pose = 'ex'; P.ex = 'kneel'; if (b.kind === 'hands') P.handOut = 'R'; }
+      return P;
+    }
+    if (b && b.kind === 'cheer') { P.pose = 'clap'; if (!b.hopped && t - b.t0 > 160) { b.hopped = true; P.hopKick = true; } return P; }
+    if (Pt.pressed && t - Pt.pressed < 800) { P.pose = 'place'; P.look = 0; return P; }
+    const seated = Pt.atHome();
+    if (t < Pt.pointUntil) { P.pose = 'point'; P.sit = seated; P.low = seated; P.look = look(OWNER_DOOR.x, OWNER_DOOR.z); return P; }
+    if (seated) {
+      P.pose = 'read'; P.sit = true; P.low = true; P.hold = Pt.prop;
+      if (!reduce && Math.sin(t / 1000 * 0.33 + 1.2) > 0.82) { const O = this.sim.ents.get('owner'); P.look = look(O.pos.x, O.pos.z); }
+    }
+    return P;
+  }
+  // Owner as a streamer: playing, the notice and pause beats, the rush, at the door glancing back at the game.
+  ownerPose(e, t, P) {
+    const Gm = this.sim.gamer, ph = Gm.phase, el = t - Gm.t0, seated = Gm.seated();
+    const look = (x, z) => Math.max(-1.25, Math.min(1.25, angDiff(e.yaw, Math.atan2(x - e.pos.x, z - e.pos.z))));
+    const Pt = this.sim.partner;
+    if (Pt.held) P.handOut = Pt.handSide;
+    P.sweat = ph === 'rise' || ph === 'rush' || ph === 'door' || ph === 'leave' || ph === 'back';
+    if (e.path && !(e.pauseUntil > t)) {
+      P.pose = 'walk'; P.walk = true; P.hold = null;
+      P.rush = ph === 'rush' ? RUSH_K : ph === 'back' ? BACK_K : 0;
+      const k = e.pd / (e.path.L || 1);
+      if (ph === 'rush' && k > 0.45 && k < 0.7 && !this.reduce) P.look = look(GAMER.desk.x, GAMER.desk.z) * 0.8;
+      return P;
+    }
+    if (e.gesture) { P.pose = GESTURE_POSE[e.gesture.name] || 'talk'; P.sit = seated; if (seated) P.hold = null; return P; }
+    if (seated && ph !== 'rest') {
+      P.pose = 'game'; P.sit = true; P.hold = null;
+      if (ph === 'play') {
+        const fx = Gm.fx, b = Pt.beat; if (fx) P.gfx = { kind: fx.kind, e: (t - fx.t0) / 1000 };
+        if (b && b.stage === 'do') P.arm = b.kind === 'ruffle' ? 'ruffled' : b.kind === 'five' ? 'five' : b.kind === 'hands' ? 'hand' : null;
+        if (t < (Gm.sipUntil || 0)) { P.pose = 'sip'; P.hold = 'mug'; }
+      }
+      else if (ph === 'notice') { P.freeze = true; P.look = look(OWNER_DOOR.x, OWNER_DOOR.z); P.snap = true; P.alert = true; P.alertK = el / 160; }
+      else if (ph === 'pause') { P.freeze = true; P.look = look(OWNER_DOOR.x, OWNER_DOOR.z) * 0.6; P.tap = el / 260; P.alert = el < 300; P.alertK = 1; }
+      else P.freeze = true;
+      return P;
+    }
+    if (ph === 'rest') { if (seated) { P.pose = 'game'; P.sit = true; P.freeze = true; P.hold = null; } return P; }
+    if (ph === 'hug') { P.pose = 'hug'; P.hold = null; return P; }
+    if (ph === 'rise') { P.look = look(OWNER_DOOR.x, OWNER_DOOR.z); return P; }
+    P.pose = 'read'; P.hold = 'tablet';
+    if (!this.reduce && (t / 1000 + 0.6) % 3.8 < 0.9) P.look = look(GAMER.desk.x, GAMER.desk.z);
     return P;
   }
   petById(id) { const l = this.sim.pets.list; for (let i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return null; }
@@ -284,6 +351,7 @@ export class Scene3D {
     if (sim.dirty || t - (this.pairAt || 0) > 1000) { this.pairAt = t; this.pairUp(); }
     let amb = 0, waiting = false;
     const ts = t / 1000;
+    const tired = sim.tired && !this.reduce;
     amb = Math.max(amb, this.syncRest(t, dt));
     this.applyDaylight(false);
     for (const e of sim.ents.values()) {
@@ -305,11 +373,6 @@ export class Scene3D {
       if (st === 'blocked' && !this.reduce && t - (f.shakeAt || 0) > 7000) { P.shakeKick = true; f.shakeAt = t; }
       if (e.gesture && e.gesture.name === 'flinch' && f.flinchT0 !== e.gesture.t0) { f.flinchT0 = e.gesture.t0; P.flinchKick = true; }
       let moved = false, px = e.pos.x, pz = e.pos.z, pyaw = e.yaw;
-      if (P.ownerPace) {
-        const w = ts * 0.55, v = Math.cos(w);
-        px = OWNER_SPOT.x + 0.9 + Math.sin(w) * 0.6; pz = OWNER_SPOT.z + 0.4;
-        if (Math.abs(v) > 0.3) { P.pose = 'walk'; P.walk = true; pyaw = v > 0 ? Math.PI / 2 : -Math.PI / 2; } else { P.pose = 'stand'; pyaw = OWNER_SPOT.yaw; }
-      }
       if (P.pace) {
         const s = e.slot, fx = Math.sin(s.yaw), fz = Math.cos(s.yaw), rx = Math.cos(s.yaw), rz = -Math.sin(s.yaw), w = ts * 0.45 + f.phase;
         const off = Math.sin(w) * 0.55, v = Math.cos(w);
@@ -349,18 +412,26 @@ export class Scene3D {
       }
       const sk = e.skel ? (this.reduce ? 1 : Math.min(1, (t - e.skelAt) / 4000)) : e.reviveAt && t - e.reviveAt < 1800 && !this.reduce ? Math.max(0, 1 - (t - e.reviveAt) / 1500) : 0;
       if (sk > 0 || f.skel) { f.setSkeleton(sk); if (sk > 0 && sk < 1) amb = FPS; }
+      if (tired && e.kind !== 'owner' && e.kind !== 'gf' && !P.ex && !e.skel && !e.fadeT0 && !P.zzz && !P.lie) {
+        P.tired = true;
+        if (!P.walk && !P.greet && !P.cheer && !P.say) {
+          const hh = hash(e.id), per = 110 + (hh % 70), ph = (ts + (hh % 997)) % per;
+          if (ph < 2.6) { P.yawn = ph / 2.6; amb = FPS; }
+        }
+      }
       const sitBefore = f.sit;
       f.busy = f.pose(dt, ts, P, this.reduce);
-      if ((f.busy && !P.pace && !P.ownerPace && !(P.walk && !e.script && sim.acts.eligible(e))) || done && f.doneUntil - t > 3500) amb = FPS;
+      if ((f.busy && !P.pace && !(P.walk && !e.script && sim.acts.eligible(e))) || done && f.doneUntil - t > 3500) amb = FPS;
       else if (!this.reduce) amb = Math.max(amb, LIFE);
     }
     for (const [id, f] of this.figs) if (!seen.has(id)) { this.dynamic.remove(f.root); this.figs.delete(id); }
-    amb = Math.max(amb, this.syncPets(dt, ts), this.syncGames(t), this.syncCiFx(t, dt), this.syncFire(t), this.syncRevive(t));
-    amb = Math.max(amb, this.syncScreens(t, deskOwner));
+    amb = Math.max(amb, this.syncPets(dt, ts), this.syncGames(t), this.syncCiFx(t, dt), this.syncFire(t), this.syncRevive(t), this.syncHearts(t));
+    if (syncGym(this.H.gym, sim.ents.values(), ts, dt, (x, z) => this.inViewXZ(x, z)) && !this.reduce) amb = Math.max(amb, LIFE);
+    amb = Math.max(amb, this.syncScreens(t, deskOwner), this.syncStream(t), this.syncGauge(t));
     this.syncDetail(t);
     if (sim.dirty || t - (this.slowAt || 0) > 450) {
       this.slowAt = t;
-      this.H.doorLamp.material.color.set(waiting ? TONE.amber : '#6b6f75');
+      this.streamWaiting = waiting;
       this.doorGlow.visible = waiting;
       this.syncChairs();
       this.syncItems();
@@ -372,6 +443,39 @@ export class Scene3D {
     amb = Math.max(amb, this.syncNotes(t), this.syncThreads(t), this.syncRising(t), this.syncFlights(dt), this.syncVehicles(t));
     if (this.reduce) amb = 0;
     return amb;
+  }
+
+  // One canvas for the whole streamer room: about 12 Hz while the game runs and the room is on screen, else only on change.
+  syncStream(t) {
+    const S = this.H.stream, Gm = this.sim.gamer, mode = Gm.screen(), reduce = this.reduce;
+    const key = mode + '|' + (this.streamWaiting ? 1 : 0) + '|' + (reduce ? 1 : 0) + '|' + (Gm.fx ? Gm.fx.t0 : 0);
+    const anim = !reduce && mode !== 'off' && this.inViewXZ(GAMER.desk.x, GAMER.desk.z);
+    const far = anim && this.cam.position.distanceTo(this.tv.set(GAMER.desk.x, 1.1, GAMER.desk.z)) > 30;
+    const every = far ? 250 : mode === 'play' ? 83 : mode === 'paused' ? 166 : 500;
+    if (key !== S.key || (anim && t - S.at > every)) { S.key = key; S.at = t; drawStream(S, { t, mode, reduce, fx: Gm.fx, waiting: this.streamWaiting }); this.need = true; }
+    return anim ? (far ? 4 : 12) : 0;
+  }
+
+  // Small floating hearts from a pool of five sprites, drawn only while one is up.
+  syncHearts(t) {
+    const list = this.sim.hearts;
+    if (!this.hearts) {
+      if (!list.length) return 0;
+      const c = document.createElement('canvas'); c.width = c.height = 64;
+      const g = c.getContext('2d'); g.fillStyle = '#ef7f9f'; g.strokeStyle = 'rgba(255,255,255,0.9)'; g.lineWidth = 4;
+      g.beginPath(); g.moveTo(32, 54); g.bezierCurveTo(4, 34, 8, 8, 24, 10); g.bezierCurveTo(30, 11, 32, 18, 32, 20); g.bezierCurveTo(32, 18, 34, 11, 40, 10); g.bezierCurveTo(56, 8, 60, 34, 32, 54); g.fill(); g.stroke();
+      const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace;
+      this.hearts = Array.from({ length: 5 }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, transparent: true, depthWrite: false, toneMapped: false })); s.visible = false; s.renderOrder = 5; this.dynamic.add(s); return s; });
+    }
+    this.hearts.forEach((s, i) => {
+      const h = list[i];
+      s.visible = !!h;
+      if (!h) return;
+      const k = Math.min(1, (t - h.t0) / 2000), pop = Math.min(1, k / 0.12);
+      s.position.set(h.x + Math.sin(k * 7 + i) * 0.08, h.y + k * 0.75, h.z); s.scale.setScalar(0.2 + 0.08 * pop); s.material.opacity = Math.min(1, (1 - k) * 2.5);
+      s.updateMatrixWorld(true);
+    });
+    return list.length ? LIFE : 0;
   }
 
   syncPets(dt, ts) {
@@ -600,6 +704,23 @@ export class Scene3D {
   }
 
   // Limit rest: soft dusk or dark, floor mats under nappers, the bus at the door and the sign by the entrance.
+  // A one-sided shell cut by the near plane reads as a jagged spike, and how far that plane reaches depends on pitch and aspect, so no fixed margin is both safe and tight. Clips the visible near-plane rectangle to the box instead: anything left is a real cut.
+  nearCuts(box) {
+    const c = this.cam, e = c.matrixWorld.elements, h = c.near * Math.tan(c.fov * Math.PI / 360), w = h * c.aspect;
+    if (box.distanceToPoint(c.position) > Math.hypot(c.near, h, w)) return false;
+    let poly = [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([a, b]) => [0, 1, 2].map((i) => e[12 + i] + a * w * e[i] + b * h * e[4 + i] - c.near * e[8 + i]));
+    for (let i = 0; i < 3; i++) for (const [lim, sign] of [[box.min.getComponent(i), 1], [box.max.getComponent(i), -1]]) {
+      const out = [];
+      poly.forEach((p, j) => {
+        const q = poly[(j + 1) % poly.length], dp = (p[i] - lim) * sign, dq = (q[i] - lim) * sign;
+        if (dp >= 0) out.push(p);
+        if ((dp >= 0) !== (dq >= 0)) { const k = dp / (dp - dq); out.push(p.map((v, n) => v + (q[n] - v) * k)); }
+      });
+      poly = out;
+      if (!poly.length) return false;
+    }
+    return true;
+  }
   syncRest(t, dt) {
     const sim = this.sim, R = sim.rest;
     let amb = 0;
@@ -635,13 +756,15 @@ export class Scene3D {
         door.position.set(BUS.door, 1.47, 1.29); g.add(door);
         g.rotation.y = Math.PI; this.dynamic.add(g);
         this.busMesh = g; this.busDoor = door;
+        g.updateMatrixWorld(true);
+        this.busBox = new THREE.Box3().setFromObject(g); this.busClip = new THREE.Box3();
       }
-      this.busMesh.visible = true;
+      this.busMesh.visible = !this.nearCuts(this.busClip.copy(this.busBox).translate(this.tv.set(B.x, -0.27, BUS.z)));
       this.busMesh.position.set(B.x, -0.27, BUS.z);
       this.busDoor.position.x = BUS.door - (B.doors || 0) * 1.0;
       amb = FPS;
     } else if (this.busMesh) this.busMesh.visible = false;
-    const hit = sim.limitHit, show = !!(R.mode || R.pendingExit) && !!hit;
+    const hit = sim.limitHit, show = !!(R.mode || R.pendingExit) && !!hit && hit.resetAt > sim.now();
     const key = show ? hit.kind + ':' + hit.resetAt + ':' + R.mode : '';
     if (key !== this.signKey) {
       this.signKey = key;
@@ -965,6 +1088,45 @@ export class Scene3D {
     this.H.ciScreen.tex.needsUpdate = true;
   }
 
+  // Two-bar usage gauge (5h, 7d): fills over 0.9 s when a value changes (snaps in reduced motion or off screen),
+  // neutral below 90%, amber from 90, red from 95; dimmed with "last known" on fallback data.
+  syncGauge(t) {
+    const Gg = this.H.gauge;
+    if (!Gg) return 0;
+    const u = this.sim.usage, n = this.sim.now(), val = (x) => (x && x.resetAt > n ? x.pct : 0);
+    const to = u && u.s && u.w ? [val(u.s), val(u.w)] : null, old = !u || !!u.old;
+    const key = (to ? to.join(',') : '-') + (old ? 'o' : '');
+    if (key !== Gg.key) { Gg.key = key; Gg.from = Gg.shown.slice(); Gg.to = to; Gg.old = old; Gg.t0 = t; }
+    const snap = this.reduce || !this.inViewXZ(Gg.x, Gg.z);
+    const k = snap || !to ? 1 : Math.min(1, (t - Gg.t0) / 900);
+    const dk = key + ':' + k;
+    if (dk === Gg.drawn) return 0;
+    if (k < 1 && t - Gg.at < 45) return FPS;
+    Gg.drawn = dk; Gg.at = t;
+    const e = 1 - Math.pow(1 - k, 3);
+    if (to) Gg.shown = [Gg.from[0] + (to[0] - Gg.from[0]) * e, Gg.from[1] + (to[1] - Gg.from[1]) * e];
+    const g = Gg.tex.userData.g, W = 512, Hh = 384;
+    g.fillStyle = '#16181b'; g.fillRect(0, 0, W, Hh);
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    if (old) { g.fillStyle = '#9EA5AC'; g.font = `500 24px ${FONT}`; g.fillText(to ? 'last known' : 'no reading', W / 2, 26); }
+    const top = 104, bot = 300, bw = 92;
+    [['5h', 168], ['7d', 344]].forEach(([label, cx], i) => {
+      const v = to ? Gg.shown[i] : 0, final = to ? to[i] : 0;
+      const col = final >= 95 ? TONE.red : final >= 90 ? TONE.amber : '#E8E4DA';
+      g.fillStyle = '#2B2F33'; g.fillRect(cx - bw / 2, top, bw, bot - top);
+      const h = Math.max(0, Math.min(1, v / 100)) * (bot - top);
+      g.globalAlpha = old ? 0.6 : 1; g.fillStyle = col; g.fillRect(cx - bw / 2, bot - h, bw, h); g.globalAlpha = 1;
+      g.fillStyle = 'rgba(158,165,172,0.85)';
+      for (const m of [90, 95]) g.fillRect(cx - bw / 2 - 14, bot - (m / 100) * (bot - top) - 1.5, 12, 3);
+      g.fillStyle = old ? '#B9BEC4' : '#F4F2EC'; g.font = `680 46px ${FONT}`;
+      g.fillText(to ? Math.round(v) + '%' : '-', cx, 70);
+      g.fillStyle = '#9EA5AC'; g.font = `600 34px ${FONT}`; g.fillText(label, cx, 338);
+    });
+    g.textAlign = 'left';
+    Gg.tex.needsUpdate = true; this.need = true;
+    return k < 1 ? FPS : 0;
+  }
+
   syncBoard() {
     const kids = [...this.sim.ents.values()].filter((e) => e.kind === 'live' && e.data.kind === 'sub' && e.data.state !== 'lounge').slice(0, 8);
     const key = kids.map((e) => e.id + e.data.state).join('|');
@@ -1064,7 +1226,7 @@ export class Scene3D {
         tmp.set(v * v * f.from.x + 2 * v * u * f.mid.x + u * u * f.to.x, v * v * f.from.y + 2 * v * u * f.mid.y + u * u * f.to.y, v * v * f.from.z + 2 * v * u * f.mid.z + u * u * f.to.z);
         const dir = tmp.clone().sub(f.plane.position);
         if (dir.lengthSq() > 1e-8) {
-          m4.lookAt(f.plane.position, tmp, up);
+          m4.lookAt(tmp, f.plane.position, up);
           const goal = new THREE.Quaternion().setFromRotationMatrix(m4);
           if (!f.started) { f.q.copy(goal); f.started = true; } else f.q.rotateTowards(goal, dt * 6);
           f.plane.quaternion.copy(f.q);
@@ -1162,7 +1324,7 @@ export class Scene3D {
   orbitTarget() { return this.controls ? this.controls.target : this.target; }
   viewFor(kind, ents) {
     const pts = [];
-    if (kind === 'overview') pts.push([PL.x0 + 1, PL.z0, 0], [PL.x1, PL.z0, 0], [PL.x0 + 1, PL.z1 + 2, 0], [PL.x1, PL.z1 + 2, 0], [PL.x0 + 1, PL.z0, 3.4], [PL.x1, PL.z0, 3.4]);
+    if (kind === 'overview') pts.push([SITE.x0 + 1, SITE.z0, 0], [SITE.x1, SITE.z0, 0], [SITE.x0 + 1, SITE.z1 + 2, 0], [SITE.x1, SITE.z1 + 2, 0], [SITE.x0 + 1, SITE.z0, 3.4], [SITE.x1, SITE.z0, 3.4]);
     else for (const e of ents) { const r = kind === 'agent' ? 2.4 : 3; pts.push([e.pos.x - r, e.pos.z - r, 0], [e.pos.x + r, e.pos.z + r, 0], [e.pos.x, e.pos.z, 2.0]); }
     if (!pts.length) pts.push([OWNER_DOOR.x - 6, OWNER_DOOR.z - 6, 0], [OWNER_DOOR.x + 6, OWNER_DOOR.z + 2, 0]);
     const cur = this.orbitTarget();
@@ -1192,6 +1354,8 @@ export class Scene3D {
     return { target: c.clone().addScaledVector(up, -shiftY * wpp).addScaledVector(right, shiftX * wpp), dist };
   }
   flyTo(v, follow) {
+    // One NaN in camGoal poisons the orbit target for good, so a bad view is refused and the camera stays put.
+    if (!finiteV(v.target) || !Number.isFinite(v.dist)) return;
     this.camGoal = { target: v.target.clone(), dist: v.dist };
     this.follow = follow || null;
     if (this.reduce) this.stepCam(1);
@@ -1200,7 +1364,7 @@ export class Scene3D {
   stepCam(dt) {
     const cur = this.orbitTarget();
     let moved = false;
-    if (this.follow) { const e = this.sim.ents.get(this.follow) || this.petById(this.follow); if (e && this.camGoal) { this.camGoal.target.copy(this.viewFor('agent', [e]).target); moved = true; } }
+    if (this.follow) { const e = this.sim.ents.get(this.follow) || this.petById(this.follow); if (e && this.camGoal) { const g = this.viewFor('agent', [e]).target; if (finiteV(g)) this.camGoal.target.copy(g); moved = true; } }
     const off = this.cam.position.clone().sub(cur);
     if (this.camGoal) {
       const k = this.reduce ? 1 : 1 - Math.exp(-dt * 4.2);
@@ -1240,8 +1404,8 @@ export class Scene3D {
     const t = -ray.origin.y / ray.direction.y;
     if (ray.direction.y < 0 && t > 0) {
       v.copy(ray.direction).multiplyScalar(t).add(ray.origin);
-      if (v.x > PL.x0 && v.x < PL.x1 && v.z > PL.z0 && v.z < PL.z1) return { floor: { x: v.x, z: v.z } };
-      if (v.x > PL.x0 - 6 && v.x < PL.x1 + 6 && v.z > PL.z0 - 6 && v.z < PL.z1 + 12) {
+      if ((v.x > PL.x0 && v.x < PL.x1 && v.z > PL.z0 && v.z < PL.z1) || (v.x >= GYM.x0 && v.x < GYM.x1 && v.z > GYM.z0 && v.z < GYM.z1)) return { floor: { x: v.x, z: v.z } };
+      if (v.x > PL.x0 - 6 && v.x < SITE.x1 + 6 && v.z > PL.z0 - 6 && v.z < PL.z1 + 12) {
         const label = v.z > PL.z1 && Math.abs(v.x + 20.5) < 3 ? 'Entrance' : v.z > PL.z1 + 3.4 ? 'Street' : v.z > PL.z1 ? 'Pavement' : 'Garden';
         return { outdoor: { kind: 'outdoor', label, x: v.x, y: 0, z: v.z, r: 1.5 } };
       }
@@ -1262,7 +1426,7 @@ export class Scene3D {
     if (!urgent && lvl === 1) this.sim.pause(e, 3000);
     this.need = true;
   }
-  frame(x, y, z, dist) { this.flyTo({ target: new THREE.Vector3(x, y, z), dist }); this.follow = null; }
+  frame(x, y, z, dist) { this.flyTo({ target: new THREE.Vector3(x, y, z), dist }); }
 
   pick(cx, cy) {
     if (!this.ready) return null;

@@ -6,7 +6,20 @@ const LINKS = [-13.3, -3.2, 9];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export const OWNER_DOOR = { x: 14, z: 11.6 };
-export const OWNER_SPOT = { x: 15.45, z: 10.9, yaw: -Math.PI / 2, zone: 'owner' };
+// Owner streamer room: the gaming seat (home) faces the desk on the north side of the booth; OWNER_IN is just inside the door.
+export const GAMER = { desk: { x: 17.4, z: 14.45 }, wall: { x0: 15.6, x1: 19.2, z: 14.0 }, bed: { x: 18.4, z0: 9.2, z1: 11.3, w: 1.35 } };
+export const OWNER_SPOT = { x: 17.4, z: 15.25, yaw: Math.PI, zone: 'owner' };
+export const OWNER_IN = { x: 14.75, z: 11.6, yaw: -Math.PI / 2, zone: 'owner' };
+// Her corner of the streamer room: bean bag and side table in the south-west, her spot beside his chair, and the hug spots on his way back.
+const BAG_AT = { x: 15.4, z: 16.8 };
+export const GF = {
+  bag: BAG_AT, table: { x: 14.55, z: 15.95 },
+  home: { x: BAG_AT.x + 0.08, z: BAG_AT.z - 0.1, yaw: 2.46, zone: 'owner' },
+  shelf: { x: 15.05, z: 15.5, yaw: -0.84, zone: 'owner' },
+  side: { x: 16.74, z: 15.52, yaw: 1.95, zone: 'owner' },
+  hugO: { x: 15.15, z: 14.75, yaw: 0.82, zone: 'owner' },
+  hugG: { x: 15.55, z: 15.12, yaw: -2.31, zone: 'owner' },
+};
 export const CI_TOWER = { x: -20.5, z: 9.75 };
 export const GATE = { x: -20.5, z: 18 };
 export const BOARD = { x: 3.2, z: -2.75 };
@@ -15,6 +28,14 @@ export const KITCHEN = { coffee: { x: -27.05, z: 3.1 } };
 export const MEET_SCREEN = { x: -12.25, z: 1.8 };
 export const BREAKOUT = { x: 24.6, z: 11.7 };
 export const HOLD = { x: -12.9, z: 15.0 };
+// Gym wing on the east wall, entered from the end of the south corridor; nothing inside the building moved.
+export const GYM = { x0: 28, x1: 36.4, z0: 1.4, z1: 14, doorZ: ZB, doorW: 1.6, cooler: { x: 28.5, z: 9.05 } };
+export const SITE = { x0: PL.x0, x1: GYM.x1, z0: PL.z0, z1: PL.z1 };
+export const GYM_POS = { run: [[34.3, 2.9], [34.3, 4.6]], row: [[33.9, 10.1], [33.9, 11.6]], bench: [[31.0, 5.0]], curl: [[29.6, 3.1], [31.3, 3.1]], squat: [[29.0, 5.2]], rope: [[32.4, 6.1]], yoga: [[29.9, 10.6], [31.0, 10.6], [32.1, 10.6]], pull: [[31.95, 12.9], [32.65, 12.9]], pushup: [[30.0, 12.2], [30.0, 13.2]] };
+const GYM_YAW = { curl: Math.PI, yoga: 0, pull: 0 };
+export const GYM_SPOTS = Object.entries(GYM_POS).flatMap(([ex, list]) => list.map(([x, z], i) => ({ x, z, yaw: GYM_YAW[ex] ?? Math.PI / 2, zone: 'gym', ex, i })));
+export const GYM_MATS = GYM_SPOTS.filter((s) => s.ex === 'yoga' || s.ex === 'pushup');
+export const PLANTS = [[-26.8, -2.6, 1], [-14.8, 6.0, 1.1], [-21.3, 5.6, 1.2], [-27.2, 8.6, 1.2], [-19.6, -5.6, 1], [-2.9, -5.9, 1], [10.8, -6.0, 1], [27.0, -17.0, 1.3], [-11.8, 9.9, 1], [1.2, 10.0, 1], [12.8, 16.8, 1.4], [26.7, 10.4, 1.1], [8.0, 5.6, 1.2], [-2.0, 5.8, 1.4], [26.8, 5.4, 1], [-20.7, -16.9, 1.3], [-27.2, -5.6, 1.2], [-0.5, 16.8, 1.2], [-3.4, -16.9, 1], [10.6, -16.9, 1]];
 
 const TEAMS = [
   { id: 'd:product', label: 'Product floor', match: /^apps?$/i, x0: -18.6, x1: -3.6, z0: -17.6, z1: -5.6, cols: [-17.0, -15.2, -13.4, -9.8, -8.0, -6.2], rows: [-14.3, -8.7], spine: -11.6 },
@@ -30,9 +51,10 @@ const FIXED = [
   { id: 'center', label: 'Orchestrator', x0: -2.2, x1: 8.2, z0: -2.6, z1: 6.2, open: true },
   { id: 'lab', label: 'Test lab', x0: 10.2, x1: 27.6, z0: -2.6, z1: 6.2, glass: true, door: { x: 11.4, z: -2.6 } },
   { id: 'reception', label: 'Reception', x0: -14, x1: 1.6, z0: 9.6, z1: 17.6, open: true },
-  { id: 'owner', label: 'Owner corner', x0: 14, x1: 19.2, z0: 9.6, z1: 13.8, glass: true, door: { x: OWNER_DOOR.x, z: OWNER_DOOR.z } },
+  { id: 'owner', label: 'Owner corner', x0: 14, x1: 19.2, z0: 9.0, z1: 17.75, glass: true, door: { x: OWNER_DOOR.x, z: OWNER_DOOR.z } },
   { id: 'play', label: 'Breakout and games', x0: 19.4, x1: 27.6, z0: 9.6, z1: 17.6, open: true },
   { id: 'entrance', label: 'Entrance', x0: -27.6, x1: -15, z0: 9.6, z1: 17.6, open: true },
+  { id: 'gym', label: 'Gym', x0: GYM.x0 + 0.1, x1: GYM.x1 - 0.1, z0: GYM.z0 + 0.1, z1: GYM.z1 - 0.1 },
 ];
 
 export function teamOf(folder) {

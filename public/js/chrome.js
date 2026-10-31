@@ -38,6 +38,16 @@ export function limitWhen(h) {
   return h.kind === 'weekly' ? d.toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 }
 const limitSource = (h) => (h.source === 'limits.json' ? 'Usage file (limits.json)' : 'Transcript API error, HTTP 429' + (h.account ? ', account ' + h.account : ''));
+// Display usage (server limits.usage): a window counts only until its reset time; amber at 90, red at 95.
+export const useTone = (p) => (p >= 95 ? 'red' : p >= 90 ? 'amber' : '');
+export function usageNow(sim) {
+  const u = sim.data && sim.data.limits && sim.data.limits.usage;
+  if (!u || !u.s || !u.w) return null;
+  const n = sim.now(), win = (x) => (x.resetAt > n ? { pct: x.pct, resetAt: x.resetAt } : { pct: 0, resetAt: 0 });
+  return { s: win(u.s), w: win(u.w), old: !!u.old, src: u.src, at: u.at, err: u.err || '' };
+}
+const resetText = (x, weekly) => (!x.resetAt ? 'reset time unknown' : 'resets ' + (weekly ? new Date(x.resetAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : new Date(x.resetAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })));
+const useSource = (u) => (u.src === 'api' ? 'Anthropic usage API' : u.src === 'limits.json' ? 'Usage file (limits.json)' : 'None');
 const TALK = { brief: 'Briefed', handback: 'Handed back', question: 'Asked', reply: 'Replied', note: 'Messaged', help: 'Helped', review: 'Reviewed', workflow: 'Ran workflow', finding: 'Filed finding' };
 
 export class Chrome {
@@ -56,6 +66,7 @@ export class Chrome {
     this.setupAlerts();
     this.setupKey();
     if (this.phone) this.setupSheet();
+    $('meta').addEventListener('click', (ev) => { if (ev.target.closest('[data-usage]') && app.openUsage) app.openUsage(); });
     $('att').addEventListener('click', (ev) => { const b = ev.target.closest('[data-stop]'); if (b) app.stop(b.dataset.stop); });
     this.body.addEventListener('click', (ev) => {
       const b = ev.target.closest('[data-id],[data-stop],[data-close]');
@@ -77,17 +88,21 @@ export class Chrome {
     const names = (l) => l.map(who).join(', ');
     let h = '';
     const hit = sim.limitHit && sim.limitHit.resetAt > now ? sim.limitHit : null;
+    const back = !hit && sim.rest.returning, calm = hit || back;
     if (hit) h += `<span class="chip calm"><span>${hit.kind === 'weekly' ? 'Closed until ' + esc(limitWhen(hit)) : 'Session limit, back at ' + esc(limitWhen(hit))}</span></span>`;
+    else if (back) h += `<span class="chip calm"><span>Weekly limit reset, office returning</span></span>`;
     else if (amber.length) h += `<button class="chip amber" type="button" data-stop="attention"><i aria-hidden="true"></i><b>${amber.length}</b><span class="lg">waiting on you</span><span class="sm">waiting</span><span class="who" title="${esc(names(amber))}">${esc(clip(names(amber), 40))}</span></button>`;
     else h += `<span class="chip calm"><span class="lg">Nobody waiting on you</span><span class="sm">All clear</span></span>`;
     const nb = red.filter((e) => e.data.state === 'blocked').length;
     const rl = nb === red.length ? 'blocked' : nb ? 'blocked or erroring' : 'erroring';
-    if (!hit && red.length) h += `<button class="chip red" type="button" data-stop="attention"><i aria-hidden="true"></i><b>${red.length}</b><span class="lg">${rl}</span><span class="sm">${nb ? 'blocked' : red.length > 1 ? 'errors' : 'error'}</span><span class="who" title="${esc(names(red))}">${esc(clip(names(red), 36))}</span></button>`;
-    if (!hit && work.length) h += `<button class="chip green" type="button" data-stop="working"><i aria-hidden="true"></i><b>${work.length}</b><span>working</span><span class="who ${longest > 300_000 ? 'stuck' : ''}">longest ${dur(longest)}</span></button>`;
+    if (!calm && red.length) h += `<button class="chip red" type="button" data-stop="attention"><i aria-hidden="true"></i><b>${red.length}</b><span class="lg">${rl}</span><span class="sm">${nb ? 'blocked' : red.length > 1 ? 'errors' : 'error'}</span><span class="who" title="${esc(names(red))}">${esc(clip(names(red), 36))}</span></button>`;
+    if (!calm && work.length) h += `<button class="chip green" type="button" data-stop="working"><i aria-hidden="true"></i><b>${work.length}</b><span>working</span><span class="who ${longest > 300_000 ? 'stuck' : ''}">longest ${dur(longest)}</span></button>`;
     if (h !== this.attH) { $('att').innerHTML = h; this.attH = h; }
     const L = s.limits || {};
-    const lim = L.stale || L.s == null ? `<span class="m" title="Limit file not updated in the last 30 minutes">Limits <b>not live</b></span>`
-      : `<span class="m ${L.s >= 90 ? 'warn' : ''}">Session <b>${L.s}%</b></span><span class="m ${L.w >= 90 ? 'warn' : ''}">Week <b>${L.w}%</b></span>`;
+    const u = usageNow(sim);
+    const chipU = (label, x, weekly) => `<button class="m use ${useTone(x.pct)}" type="button" data-usage title="${esc((weekly ? '7-day' : '5-hour') + ' window, ' + resetText(x, weekly))}">${label} <b>${x.pct}%</b></button>`;
+    const lim = calm ? '' : !u ? `<span class="m" title="No usage reading yet">Usage <b>unknown</b></span>`
+      : chipU('5h', u.s, false) + chipU('7d', u.w, true) + (u.old ? `<span class="m ago" title="${esc((u.err === 'off' ? 'Live usage is off' : 'Live usage unavailable' + (u.err ? ' (' + u.err + ')' : '')) + '. From ' + useSource(u) + '.')}">last known${u.at ? ', ' + ago(now - u.at) : ''}</span>` : '');
     const run = (r, label) => {
       const cls = !r ? '' : r.state === 'green' ? 'green' : r.state === 'red' ? 'red' : r.state === 'running' ? 'run' : '';
       const word = !r ? 'unknown' : r.state === 'green' ? 'passed' : r.state === 'red' ? 'failed' : r.state === 'running' ? 'running' : 'cancelled';
@@ -99,7 +114,7 @@ export class Chrome {
     if (m !== this.metaH) { $('meta').innerHTML = m; this.metaH = m; }
     const br = $('brake');
     const brake = hit ? (hit.kind === 'weekly' ? `Weekly limit reached. We will open again on ${limitWhen(hit)}.` : `Session limit reached. Back at ${limitWhen(hit)}.`)
-      : s.braking ? `Limit brake on${L.s != null && !L.stale ? `, session ${L.s}%, week ${L.w}%` : ''}. Agents are winding down.` : '';
+      : back ? 'Weekly limit reset. The office is on its way back.' : s.braking ? `Limit brake on${L.s != null && !L.stale ? `, session ${L.s}%, week ${L.w}%` : ''}. Agents are winding down.` : '';
     const rm = sim.rest.mode || '';
     if (document.body.dataset.rest !== rm) document.body.dataset.rest = rm;
     br.hidden = !brake;
@@ -203,7 +218,7 @@ export class Chrome {
     const el = a.since && (WORKING.has(a.state)) ? now - a.since : 0;
     const title = a.kind === 'main' ? (e.session ? 'Claude session' : 'Orchestrator') : nameOf(a);
     const sub = a.kind === 'main' ? a.title : a.description;
-    let h = `<div class="pn-head">${glyph(gty(e))}<div class="pn-id"><h2 id="pn-title" tabindex="-1">${esc(title)}</h2>${sub ? `<p>${esc(sub)}</p>` : ''}${sim.rest.mode ? `<span class="pill"><i aria-hidden="true"></i>Paused by usage limit</span>` : `<span class="pill ${tn || ''}"><i aria-hidden="true"></i>${esc(stateText(a))}${el > 30_000 ? ` <b>${dur(el)}</b>` : ''}</span>`}</div><button class="btn icon x" type="button" data-close aria-label="Close (Esc)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg></button></div>`;
+    let h = `<div class="pn-head">${glyph(gty(e))}<div class="pn-id"><h2 id="pn-title" tabindex="-1">${esc(title)}</h2>${sub ? `<p>${esc(sub)}</p>` : ''}${sim.rest.mode ? `<span class="pill"><i aria-hidden="true"></i>${sim.rest.returning ? 'Returning from usage limit' : 'Paused by usage limit'}</span>` : `<span class="pill ${tn || ''}"><i aria-hidden="true"></i>${esc(stateText(a))}${el > 30_000 ? ` <b>${dur(el)}</b>` : ''}</span>`}</div><button class="btn icon x" type="button" data-close aria-label="Close (Esc)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg></button></div>`;
     if (e.kind === 'roster') return h + `<h3>Now</h3><p class="now">Not running in the last 6 hours.</p>`;
     h += `<h3>Now</h3>`;
     if (a.state === 'owner') h += `<p class="qcard">${esc(a.q || a.activity || 'Waiting for your reply')}</p>`;
@@ -276,14 +291,28 @@ export class Chrome {
       const kids = [...sim.ents.values()].filter((e) => e.kind === 'live' && e.data.kind === 'sub' && e.data.state !== 'lounge');
       h += kids.length ? `<ul class="rows">${kids.map(row).join('')}</ul>` : `<p class="empty">No subagents open.</p>`;
     } else if (o.kind === 'limit') {
-      const hit = sim.limitHit;
-      if (!hit) h += `<p class="empty">No usage limit is active.</p>`;
+      const hit = sim.limitHit && sim.limitHit.resetAt > sim.now() ? sim.limitHit : null;
+      if (!hit) h += `<p class="empty">${sim.rest.returning ? 'Weekly limit reset. The office is on its way back.' : 'No usage limit is active.'}</p>`;
       else h += `<ul class="list"><li><span class="tx"><b>${hit.kind === 'weekly' ? 'Weekly limit' : 'Session limit'}</b></span></li><li><span class="tx">Resets ${esc(limitWhen(hit))}</span><span class="ag">in ${dur(Math.ceil(Math.max(0, hit.resetAt - sim.now()) / 60000) * 60000)}</span></li><li><span class="tx">Source: ${esc(limitSource(hit))}</span></li>${hit.at ? `<li><span class="tx">Detected</span><span class="ag">${ago(sim.now() - hit.at)}</span></li>` : ''}${hit.text ? `<li><span class="tx">${esc(hit.text)}</span></li>` : ''}</ul>`;
+    } else if (o.kind === 'usage') {
+      const u = usageNow(sim);
+      if (!u) h += `<p class="empty">No usage reading yet.</p>`;
+      else {
+        const li = (name, x, weekly) => `<li><span class="tx"><b>${name}</b> ${x.pct}%</span><span class="ag ${useTone(x.pct)}">${esc(resetText(x, weekly))}</span></li>`;
+        h += `<ul class="list">${li('5 hours', u.s, false)}${li('7 days', u.w, true)}<li><span class="tx">Source: ${esc(useSource(u))}${u.old ? ', last known' : ''}</span></li>${u.at ? `<li><span class="tx">As of</span><span class="ag">${esc(new Date(u.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }))}</span></li>` : ''}${u.old && u.err ? `<li><span class="tx">${u.err === 'off' ? 'Live reading is off' : 'Live reading failed: ' + esc(u.err)}</span></li>` : ''}</ul>`;
+      }
+    } else if (o.kind === 'gamer') {
+      const gm = sim.gamer, m = gm.screen(), on = m === 'play' || m === 'paused';
+      const txt = { pc: { play: 'Playing', paused: 'Paused', saver: 'Screensaver', off: 'Off' }[m], sign: { play: 'LIVE', paused: 'BRB', saver: 'Off', off: 'Off' }[m], chair: gm.seated() && on ? 'In use' : 'Empty', mic: m === 'play' ? 'On air' : 'Muted', ring: on ? 'On' : 'Off', bed: sim.rest.mode === 'sleep' ? 'Owner napping' : 'Empty', neon: m === 'off' ? 'Off' : 'On', bag: sim.rest.mode === 'sleep' ? 'Girlfriend napping' : 'Her spot', table: 'Tea and books' }[o.part];
+      if (txt) h += `<p class="now">${esc(txt)}</p>`;
+    } else if (o.kind === 'gym') {
+      const n = o.ex ? [...sim.ents.values()].filter((e) => e.act && e.act.arrived && (o.ex === 'cooler' ? e.act.kind === 'cooler' : e.act.kind === 'gym' && e.act.spot.ex === o.ex && (o.i == null || e.act.spot.i === o.i))).length : 0;
+      if (o.ex) h += `<p class="now">${n ? 'In use' : 'Free'}</p>`;
     } else if (o.kind === 'outdoor') {
       h += `<p class="now">${o.label === 'Street' ? 'Outside the office, by the road.' : o.label === 'Entrance' ? 'The front door. Finished sessions leave this way.' : 'Outside the office.'}</p>`;
     } else if (o.kind === 'pet') {
       const p = sim.pets.list.find((q) => q.id === o.id);
-      const doing = { worker: 'Keeping someone company', pat: 'Getting a pat', sofa: 'Napping on the sofa', sun: 'Napping in the sun', drink: 'Drinking', sniff: 'Sniffing around', follow: 'Following someone', rest: 'Resting' };
+      const doing = { worker: 'Keeping someone company', pat: 'Getting a pat', sofa: 'Napping on the sofa', sun: 'Napping in the sun', drink: 'Drinking', sniff: 'Sniffing around', follow: 'Following someone', rest: 'Resting', nibble: 'Nibbling a plant', binky: 'Happy hops' };
       if (p) h += `<p class="now">${esc(doing[p.act] || 'Wandering')}</p>`;
     }
     return h;

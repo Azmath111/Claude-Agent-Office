@@ -51,4 +51,4 @@ export function glyph(type, cls = 'sig') {
   if (type === 'session') return `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${SESSION}</svg>`;
   return `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${PAWN}${GLYPH[propOf(type)] || ''}</svg>`;
 }
-export const nameOf = (a) => (a.kind === 'owner' ? 'Owner' : a.kind === 'main' ? 'orchestrator' : a.agentType === 'workflow-subagent' ? a.description || 'workflow agent' : a.agentType || 'agent');
+export const nameOf = (a) => (a.kind === 'owner' ? 'Owner' : a.kind === 'gf' ? 'Girlfriend' : a.kind === 'main' ? 'orchestrator' : a.agentType === 'workflow-subagent' ? a.description || 'workflow agent' : a.agentType || 'agent');

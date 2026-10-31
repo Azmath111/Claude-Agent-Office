@@ -120,6 +120,7 @@ app.selectObject = (o) => {
   const h = $('pn-title'); if (h) focusTitle(h);
   wake(true);
 };
+app.openUsage = () => { const o = s3 && s3.H && s3.H.picks.find((p) => p.kind === 'usage'); app.selectObject(o || { kind: 'usage', id: 'usage:gauge', label: 'Usage', x: -1.7, y: 1.6, z: 9.6, r: 0.9 }); };
 // The panel title takes focus for screen readers; the ring shows only when the panel was opened from the keyboard.
 let keyNav = false;
 addEventListener('keydown', (ev) => { if (ev.key === 'Tab' || ev.key === 'Enter' || ev.key === ' ' || ev.key.startsWith('Arrow') || ev.key === 'Escape') keyNav = true; }, true);
@@ -244,7 +245,7 @@ function pointerSetup() {
       const h = s3.pickAny(ev.clientX, ev.clientY);
       if (!h) return app.select(null);
       if (h.ent) { s3.greet(h.ent); return app.select(h.ent, true); }
-      if (h.pet) { const p = sim.pets.list.find((q) => q.id === h.pet); app.selectObject({ kind: 'pet', id: h.pet, label: p.kind === 'dog' ? 'Biscuit the office dog' : 'Miso the office cat', x: p.pos.x, y: 0.4, z: p.pos.z, r: 0.6 }); s3.flyTo(s3.viewFor('agent', [p]), p.id); wake(true); return; }
+      if (h.pet) { const p = sim.pets.list.find((q) => q.id === h.pet); app.selectObject({ kind: 'pet', id: h.pet, label: { dog: 'Biscuit the office dog', cat: 'Miso the office cat', rabbit: 'Clover the office rabbit' }[p.kind], x: p.pos.x, y: 0.4, z: p.pos.z, r: 0.6 }); s3.flyTo(s3.viewFor('agent', [p]), p.id); wake(true); return; }
       if (h.obj) return app.selectObject(h.obj);
       if (h.outdoor) return app.selectObject(h.outdoor);
       app.select(null); s3.frame(h.floor.x, 0, h.floor.z, 12); wake(true);

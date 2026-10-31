@@ -3,6 +3,7 @@
   "repo": "/path/to/your/project",
   "projectsDir": "",
   "limitsDir": "",
+  "usage": true,
   "port": 4317,
   "allowedHosts": [],
   "ci": true,
