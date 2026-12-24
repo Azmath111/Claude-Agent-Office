@@ -4,30 +4,32 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
-import os from 'node:os';
 import { execFile } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { APP, CLAUDE_HOME, CONFIG_FILE, HERE, folder, loadConfig, say } from './config.mjs';
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-const CONFIG_FILE = process.env.AGENT_FLOOR_CONFIG || path.join(HERE, 'agent-floor.config.json');
-let CFG = {};
-try { CFG = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') console.error('agent-floor: cannot read ' + CONFIG_FILE + ': ' + e.message); }
-const PROJECTS = path.join(os.homedir(), '.claude', 'projects');
-const REPO = process.env.AGENT_FLOOR_REPO || CFG.repo || '';
-// Claude Code keeps a project's transcripts in ~/.claude/projects/<its path with every non-alphanumeric character as "-">.
-const encodeProject = (p) => path.resolve(p).replace(/[^a-zA-Z0-9]/g, '-');
-function projectDir(repo) {
-  const want = encodeProject(repo);
-  try { const hit = fs.readdirSync(PROJECTS).find((d) => d.toLowerCase() === want.toLowerCase()); if (hit) return path.join(PROJECTS, hit); } catch {}
-  return path.join(PROJECTS, want);
-}
-const FIXED_ROOT = process.env.AGENT_FLOOR_ROOT || CFG.projectsDir || (REPO ? projectDir(REPO) : '');
-const LIMITS_DIR = process.env.AGENT_FLOOR_LIMITS_DIR || CFG.limitsDir || path.join(os.homedir(), '.claude', 'hooks');
-const PORT = Number(process.env.AGENT_FLOOR_PORT) || Number(CFG.port) || 4317;
+process.on('uncaughtException', (e) => { say('stopped by an error: ' + (e.stack || e.message)); process.exit(1); });
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const { cfg: CFG, port: PORT, problems } = loadConfig();
+for (const p of problems) say(p);
+const PROJECTS = path.join(CLAUDE_HOME, 'projects');
+const RAW_REPO = process.env.AGENT_FLOOR_REPO || CFG.repo || '';
+const REPO = folder(RAW_REPO);
+const realPath = (p) => { try { return fs.realpathSync.native(p); } catch { return p; } };
+const REPO_PATHS = REPO ? [...new Set([REPO, realPath(REPO)])] : [];
+// Claude Code keeps a project's transcripts in <claude home>/projects/<its path with every non-alphanumeric character as "-">.
+const REPO_DIRS = new Set(REPO_PATHS.map((p) => p.replace(/[^a-zA-Z0-9]/g, '-').toLowerCase()));
+const FIXED_ROOT = folder(process.env.AGENT_FLOOR_ROOT || CFG.projectsDir);
+const LIMITS_DIR = process.env.AGENT_FLOOR_LIMITS_DIR || CFG.limitsDir || path.join(CLAUDE_HOME, 'hooks');
 const HOST = '127.0.0.1';
 const DEV = process.env.AGENT_FLOOR_DEV === '1' && PORT !== 4317;
 const NO_GH = process.env.AGENT_FLOOR_NO_GH === '1' || CFG.ci === false || !REPO;
-const CI_WF = (() => { try { return CFG.ciWorkflow ? new RegExp(CFG.ciWorkflow, 'i') : null; } catch { return null; } })();
+function regex(key, value, flags, fallback) {
+  if (value) {
+    try { return new RegExp(value, flags); } catch (e) { say(`"${key}" is not a valid regular expression and is ignored: ${e.message}`); }
+  }
+  return fallback === null ? null : new RegExp(fallback, flags);
+}
+const CI_WF = regex('ciWorkflow', CFG.ciWorkflow, 'i', null);
 const POLL_MS = 1500;
 const IDLE_MS = 60_000;
 const DONE_MS = 10 * 60_000, RESUME_MS = 15_000;
@@ -45,11 +47,11 @@ const GIT_PUSH = /\bgit\s+(?:-[cC]\s+\S+\s+)*push\b([^;&|\r\n]*)/;
 const QUICK_CMD = /^\s*(?:cd\s+\S+\s*&&\s*)?(?:git\s+(?:status|add|commit|log|diff|show|branch|checkout|switch|restore|rm|mv|stash|tag|rev-parse)\b|ls|cat|rm|mv|cp|mkdir|touch|echo|kill|taskkill|del|move|copy|Remove-Item|Move-Item|Copy-Item|Stop-Process|Set-Content|Get-Content)\b/i;
 const NOT_WORK = /^(Agent|Task|Workflow|Monitor|AskUserQuestion|ScheduleWakeup|TaskOutput|BashOutput)$/;
 const NEVER_PERM = /^(Agent|Task|Workflow|Monitor|AskUserQuestion|SendMessage|SubagentHandback|TodoWrite|ToolSearch|ListAgents|ScheduleWakeup|TaskOutput|BashOutput|WebFetch|WebSearch|mcp__.*)$/;
-const RULE_RE = new RegExp(CFG.ruleIdPattern || '\\b[A-Z]{2,}(?:-[A-Z0-9]+)*-\\d+\\b');
-const BRAKE_RE = CFG.brakePattern ? new RegExp(CFG.brakePattern) : null;
-const FINDINGS_RE = new RegExp('(^|[\\\\/])' + (CFG.findingsFile || 'FINDINGS.md').replace(/[.+()]/g, '\\$&') + '$', 'i');
+const RULE_RE = regex('ruleIdPattern', CFG.ruleIdPattern, '', '\\b[A-Z]{2,}(?:-[A-Z0-9]+)*-\\d+\\b');
+const BRAKE_RE = regex('brakePattern', CFG.brakePattern, '', null);
+const FINDINGS_RE = new RegExp('(^|[\\\\/])' + esc(String(CFG.findingsFile || 'FINDINGS.md')) + '$', 'i');
 const HOOK_RE = /\bhook\b|PreToolUse|\bdenied\b/i;
-const REVIEWER = new RegExp(CFG.reviewers || 'reviewer|auditor|advisor|red-team');
+const REVIEWER = regex('reviewers', CFG.reviewers, '', 'reviewer|auditor|advisor|red-team');
 const ESCALATE = /\b(blocked|need(?:s)? (?:a|your|the owner'?s?) (?:decision|call|go)|cannot proceed|could not (?:restart|proceed|complete)|NEEDS-WORKFLOW|owner decision)\b/i;
 const QUESTION = /\?\s*$|\b(please (?:confirm|advise|decide)|need (?:your )?(?:input|decision)|can you|could you|should I|which (?:one|option))\b/i;
 const HELP = /\b(fix|unblock|finding|F-\d{6,}|broken|failing|blocked)\b/i;
@@ -101,13 +103,13 @@ function clean(s, max = 120) {
 }
 
 const SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'out', 'coverage', '.next', '.turbo', '.cache', '.vercel']);
-const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const REPO_RE = !REPO ? null : (() => {
-  const m = REPO.match(/^([a-zA-Z]):[\\/]+(.*)$/);
-  const rest = (m ? m[2] : REPO.replace(/^[\\/]+/, '')).split(/[\\/]+/).filter(Boolean).map(esc).join('[\\\\/]+');
+const repoPattern = (p) => {
+  const m = p.match(/^([a-zA-Z]):[\\/]+(.*)$/);
+  const rest = (m ? m[2] : p.replace(/^[\\/]+/, '')).split(/[\\/]+/).filter(Boolean).map(esc).join('[\\\\/]+');
   const head = m ? `(?:${m[1]}:[\\\\/]+|/${m[1]}/|/mnt/${m[1]}/)` : '/';
-  return new RegExp(`${head}${rest}(?![\\w ])((?:[\\\\/]+[^\\s"'\`;|&<>*?]+)*)`, 'gi');
-})();
+  return head + rest;
+};
+const REPO_RE = REPO ? new RegExp(`(?:${REPO_PATHS.map(repoPattern).join('|')})(?![\\w ])((?:[\\\\/]+[^\\s"'\`;|&<>*?]+)*)`, 'gi') : null;
 const ABS_RE = /(?:\b[a-z]:[\\/]+|(?<![\w.~-])\/(?:[a-z]|mnt|home|users|tmp|usr|etc|var|opt|private)\/)[^\s"'`;|&<>]*/gi;
 
 let roster = [];
@@ -157,7 +159,7 @@ function pathOf(name, input = {}) {
   if (name === 'Glob' && typeof input.pattern === 'string') cands.push(input.pattern);
   if (/^(Bash|PowerShell)$/.test(name) && typeof input.command === 'string') {
     const cmd = input.command;
-    for (const m of cmd.matchAll(REPO_RE)) if (relFromAbs(m[1] || '')) cands.push(m[0]);
+    for (const m of REPO_RE ? cmd.matchAll(REPO_RE) : []) if (relFromAbs(m[1] || '')) cands.push(m[0]);
     const r = relRe && cmd.match(relRe);
     if (r) cands.push(r[1]);
     const f = cmd.match(/--filter[ =]+(?:@[\w-]+\/)?([\w.-]+)/);
@@ -165,9 +167,8 @@ function pathOf(name, input = {}) {
   }
   for (const c of cands) {
     let rel = null;
-    REPO_RE.lastIndex = 0;
-    const m = REPO_RE.exec(c);
-    REPO_RE.lastIndex = 0;
+    let m = null;
+    if (REPO_RE) { REPO_RE.lastIndex = 0; m = REPO_RE.exec(c); REPO_RE.lastIndex = 0; }
     if (m) rel = relFromAbs(m[1] || '');
     else if (!/^([a-z]:|[\\/~])/i.test(c)) {
       const r = relRe && c.replace(/\\/g, '/').match(relRe);
@@ -466,6 +467,7 @@ async function readMeta(a) {
   } catch { a.metaTries = (a.metaTries || 0) + 1; a.metaRead = a.metaTries > 3; }
 }
 
+let badLine = false;
 async function tail(a, st) {
   if (st.size < a.offset) { a.offset = 0; a.rest = ''; a.toolCount = 0; }
   a.mtime = st.mtimeMs;
@@ -480,7 +482,9 @@ async function tail(a, st) {
       a.offset += bytesRead;
       const parts = (a.rest + buf.toString('utf8', 0, bytesRead)).split('\n');
       a.rest = parts.pop();
-      for (const p of parts) ingestLine(a, p);
+      for (const p of parts) {
+        try { ingestLine(a, p); } catch (e) { if (!badLine) say(`skipped a transcript line it could not read, in ${a.file}: ${e.message}`); badLine = true; }
+      }
     }
   } finally { await fh.close(); }
   return true;
@@ -514,10 +518,87 @@ async function readRuns() {
 }
 function runOf(a) { for (const r of runs.values()) if (r.status === 'running' && r.from === a.id) return r; return null; }
 
-// No repo or projectsDir configured: every project under ~/.claude/projects is watched.
+const fold = (p) => (process.platform === 'linux' ? p : p.toLowerCase());
+function inRepo(dir) {
+  return REPO_PATHS.some((r) => {
+    const rel = path.relative(fold(r), fold(realPath(dir)));
+    return !path.isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + path.sep);
+  });
+}
+// A git worktree outside the repo still belongs to it: its .git file points back.
+function worktreeOf(dir) {
+  for (let d = dir; ; d = path.dirname(d)) {
+    try { const m = fs.readFileSync(path.join(d, '.git'), 'utf8').match(/^gitdir:\s*(.+?)[\\/]\.git[\\/]worktrees[\\/]/); return m ? m[1] : ''; } catch {}
+    if (path.dirname(d) === d) return '';
+  }
+}
+// The launch folder recorded in a project folder's transcripts; its name is not always derivable from the path.
+const cwds = new Map();
+async function cwdOf(dir) {
+  const hit = cwds.get(dir);
+  if (hit && hit.cwd) return hit.cwd;
+  let cwd = '', sig = '';
+  try {
+    const names = (await fsp.readdir(dir)).filter((n) => n.endsWith('.jsonl'));
+    for (const n of names) {
+      const st = await fsp.stat(path.join(dir, n));
+      sig += `${n}:${st.size}:${st.mtimeMs};`;
+    }
+    // A miss is read again only when the folder's transcripts change.
+    if (hit && hit.sig === sig) return '';
+    for (const n of names) {
+      const fh = await fsp.open(path.join(dir, n), 'r');
+      try {
+        const b = Buffer.alloc(1024 * 1024);
+        const { bytesRead } = await fh.read(b, 0, b.length, 0);
+        const m = b.toString('utf8', 0, bytesRead).match(/"cwd":("(?:[^"\\]|\\.)*")/);
+        if (m) cwd = JSON.parse(m[1]);
+      } finally { await fh.close(); }
+      if (cwd) break;
+    }
+  } catch {}
+  cwds.set(dir, { cwd, sig });
+  return cwd;
+}
+async function projectDirs() {
+  try { return (await fsp.readdir(PROJECTS, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name); } catch { return []; }
+}
+// projectsDir wins; else the folders whose sessions started in repo or below it; else every project.
 async function roots() {
   if (FIXED_ROOT) return [FIXED_ROOT];
-  try { return (await fsp.readdir(PROJECTS, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => path.join(PROJECTS, d.name)); } catch { return []; }
+  const out = [];
+  for (const name of await projectDirs()) {
+    const dir = path.join(PROJECTS, name);
+    if (REPO && !REPO_DIRS.has(name.toLowerCase())) {
+      const cwd = await cwdOf(dir);
+      if (!cwd || !(inRepo(cwd) || inRepo(worktreeOf(cwd) || cwd))) continue;
+    }
+    out.push(dir);
+  }
+  return out;
+}
+let lastHint = '';
+async function recentCwds() {
+  const seen = new Set();
+  for (const name of await projectDirs()) {
+    const dir = path.join(PROJECTS, name);
+    const recent = (await fsp.readdir(dir).catch(() => [])).some((n) => n.endsWith('.jsonl') && Date.now() - (fs.statSync(path.join(dir, n), { throwIfNoEntry: false })?.mtimeMs || 0) < WINDOW_MS);
+    const cwd = recent ? await cwdOf(dir) : '';
+    if (cwd) seen.add(cwd);
+  }
+  return [...seen].slice(0, 6);
+}
+async function hint() {
+  if (files.size) return;
+  let msg;
+  if (FIXED_ROOT && !fs.existsSync(FIXED_ROOT)) msg = `The office is empty: the transcript folder ${FIXED_ROOT} does not exist. Check "projectsDir".`;
+  else if (FIXED_ROOT) msg = `The office is empty: no Claude Code session from the last 6 hours in ${FIXED_ROOT}.`;
+  else if (!fs.existsSync(PROJECTS)) msg = `The office is empty: ${PROJECTS} does not exist yet. It appears with your first Claude Code session. If you use CLAUDE_CONFIG_DIR, start the office with the same value.`;
+  else if (REPO) {
+    const seen = await recentCwds();
+    msg = `The office is empty: no Claude Code session from the last 6 hours started in ${REPO}.` + (seen.length ? ` Recent sessions started in: ${seen.join(', ')}. Set "repo" to one of these, or remove it to watch every project.` : '');
+  } else msg = `The office is empty: no Claude Code session from the last 6 hours under ${PROJECTS}. Start one and it walks in.`;
+  if (msg !== lastHint) { say(msg); lastHint = msg; }
 }
 const sessionRoot = new Map();
 async function listSessions() {
@@ -633,7 +714,7 @@ function readLimits(now) {
 // and limits.json. The token is read fresh per poll, sent only to api.anthropic.com, never logged or stored.
 const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
 const USAGE_MS = 5 * 60_000, USAGE_FRESH = 12 * 60_000;
-const CRED_FILE = path.join(os.homedir(), '.claude', '.credentials.json');
+const CRED_FILE = path.join(CLAUDE_HOME, '.credentials.json');
 const USAGE_ON = CFG.usage !== false && process.env.AGENT_FLOOR_USAGE !== '0' && (!DEV || process.env.AGENT_FLOOR_USAGE === '1');
 const usage = { s: null, w: null, at: 0, err: '', backoff: 0 };
 function usageWin(x) {
@@ -857,7 +938,7 @@ const BLOCK_DEFAULT = [
   ['frontend', 'web|next|e2e|playwright|a11y|frontend|ui'],
   ['backend', 'api|backend|server'],
 ];
-const BLOCK_RULES = (Array.isArray(CFG.ciBlocks) ? CFG.ciBlocks : BLOCK_DEFAULT).map(([b, re]) => [b, new RegExp('(^|[^a-z])(' + re + ')([^a-z]|$)', 'i')]);
+const BLOCK_RULES = (Array.isArray(CFG.ciBlocks) ? CFG.ciBlocks : BLOCK_DEFAULT).filter(Array.isArray).map(([b, re]) => [b, regex('ciBlocks', `(^|[^a-z])(${re})([^a-z]|$)`, 'i', '(?!)')]);
 const blockOf = (text) => { for (const [b, re] of BLOCK_RULES) if (re.test(text || '')) return b; return ''; };
 function mapJobs(r, jobs) {
   const failed = (jobs || []).filter((j) => /failure|timed_out/.test(j.conclusion || '')).slice(0, 8).map((j) => {
@@ -943,7 +1024,7 @@ function broadcast(event, data) {
   for (const res of clients) res.write(`event: ${event}\ndata: ${data}\n\n`);
 }
 
-const ALLOWED_HOSTS = new Set(['localhost', '127.0.0.1', ...(process.env.AGENT_FLOOR_ALLOWED_HOSTS ?? (CFG.allowedHosts || []).join(','))
+const ALLOWED_HOSTS = new Set(['localhost', '127.0.0.1', ...(process.env.AGENT_FLOOR_ALLOWED_HOSTS ?? [CFG.allowedHosts || []].flat().join(','))
   .split(',').map((s) => s.trim().replace(/:\d+$/, '').toLowerCase()).filter(Boolean)]);
 
 function hostOk(h) {
@@ -1016,6 +1097,7 @@ const server = http.createServer((req, res) => {
   if (!hostOk(req.headers.host)) { res.writeHead(421, { ...SEC, 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('Misdirected request'); }
   if (req.method !== 'GET') { res.writeHead(405, { ...SEC, Allow: 'GET' }); return res.end('Method not allowed'); }
   const url = req.url.split('?')[0];
+  if (url === '/health') { res.writeHead(200, { ...SEC, 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ app: APP, pid: process.pid })); }
   if (url === '/events') {
     res.writeHead(200, { ...SEC, 'Content-Type': 'text/event-stream; charset=utf-8', Connection: 'keep-alive' });
     res.write('retry: 3000\n\n');
@@ -1036,12 +1118,21 @@ let busy = false;
 async function loop() {
   if (busy) return;
   busy = true;
-  try { await poll(); } catch (e) { console.error('poll failed:', e.message); }
+  try { await poll(); } catch (e) { say('reading transcripts failed: ' + e.message); }
   busy = false;
 }
 
+server.on('error', (e) => {
+  say(e.code === 'EADDRINUSE' || e.code === 'EACCES'
+    ? `Port ${PORT} is taken (${e.code}), so the office did not start. If it is already running, open http://127.0.0.1:${PORT}. Otherwise set "port" to another number in ${CONFIG_FILE}.`
+    : `The server could not start: ${e.message}`);
+  process.exit(1);
+});
 server.listen(PORT, HOST, async () => {
   console.log(`agent-floor on http://127.0.0.1:${PORT}${DEV ? ' (dev injector on)' : ''}`);
+  if (RAW_REPO && !REPO) say('"repo" is still the example text, so every project is watched. Set it to your project folder, or leave it empty.');
+  if (REPO && !fs.existsSync(REPO)) say(`"repo" points to ${REPO}, which does not exist. Check the spelling, or remove "repo" to watch every project.`);
+  console.log(FIXED_ROOT ? `watching ${FIXED_ROOT}` : REPO ? `watching sessions started in ${REPO} or below it` : `watching every project under ${PROJECTS}`);
   await scanRepo().catch(() => {});
   setInterval(() => scanRepo().catch(() => {}), 60 * 60_000).unref();
   if (USAGE_ON) usageLoop();
@@ -1049,5 +1140,7 @@ server.listen(PORT, HOST, async () => {
   setInterval(() => scanLimits().catch(() => {}), DEV ? 3000 : 20_000).unref();
   await loop();
   setInterval(loop, POLL_MS);
+  await hint().catch(() => {});
+  setInterval(() => hint().catch(() => {}), 30_000).unref();
   pollCi().catch(() => {});
 });

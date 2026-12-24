@@ -1,6 +1,6 @@
 {
   "_readme": "Copy to agent-floor.config.json and edit. Every key is optional. Keys starting with _ are ignored. See the Configuration table in README.md.",
-  "repo": "/path/to/your/project",
+  "repo": "",
   "projectsDir": "",
   "limitsDir": "",
   "usage": true,

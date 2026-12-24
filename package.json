@@ -10,6 +10,7 @@
   },
   "scripts": {
     "start": "node server.mjs",
-    "ensure": "node ensure-running.mjs"
+    "ensure": "node ensure-running.mjs",
+    "test": "node --test test/install.test.mjs"
   }
 }
