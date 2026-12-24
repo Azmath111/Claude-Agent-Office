@@ -86,7 +86,9 @@ If you set `CLAUDE_CONFIG_DIR` for Claude Code, the office uses it in place of `
 - **CI board:** a running build gathers idle agents; green celebrates; red lights a small fire on each block that owns a failing job.
 - **Usage:** the top bar shows the 5-hour and 7-day usage (amber from 90%, red from 95%) and a gauge on the reception wall shows both. Above 90% the office gets tired: slumps, yawns and coffee runs.
 - **Limits:** a session limit dims the office and everyone naps until the reset time; a weekly limit sends everyone home on a bus.
-- **Owner corner:** a streamer room where your figure plays games. When an agent comes to the door he pauses the match, hurries over, then hurries back. He naps on his bed during a session limit. Up to three agents queue outside the door.
+- **Owner corner:** a streamer room where your figure plays games while his partner keeps him company. When an agent comes to the door he pauses the match, hurries over, then hurries back. He naps on his bed during a session limit. Up to three agents queue outside the door. The office also has three pets (a dog, a cat and a rabbit) and a gym wing where idle agents work out.
+
+![The owner corner: the owner figure playing at a two-screen desk, his partner kneeling beside his chair](docs/streamer-room.png)
 
 Keys: F overview, V plan or 3D, Esc close. Drag pans, right-drag turns, scroll zooms. Click a figure, pet or object to open its card. `?hour=` pins the clock, `?stats` shows frame cost.
 
